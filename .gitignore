@@ -123,3 +123,5 @@ repomix-output*
 /data
 secrets.env
 **/config.json
+
+node_modules
