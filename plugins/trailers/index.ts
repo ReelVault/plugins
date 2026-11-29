@@ -31,7 +31,7 @@ export default definePlugin(config, {
 					const year = query.year !== undefined ? Number(query.year) : undefined;
 
 					if (!(metadataId || query.title || tmdbId)) {
-						return ok({ error: "metadataId, title or tmdbId is required." });
+						return ok({ found: false, code: "trailer.params_required" });
 					}
 
 					const trailer = await manager.getTrailer(metadataId, {
