@@ -29,4 +29,18 @@ describe("plugin manifest versions", () => {
 
 		expect(mismatches).toEqual([]);
 	});
+
+	test("package.json and plugin.json of every plugin declare the same version", async () => {
+		const mismatches: string[] = [];
+
+		for (const name of await readdir(PLUGINS_ROOT)) {
+			const pluginVersion = await declaredVersion(join(PLUGINS_ROOT, name, "plugin.json"));
+			const packageVersion = await declaredVersion(join(PLUGINS_ROOT, name, "package.json"));
+			if (pluginVersion === undefined || packageVersion === undefined) continue;
+
+			if (pluginVersion !== packageVersion) mismatches.push(`${name}: plugin.json ${pluginVersion}, package.json ${packageVersion}`);
+		}
+
+		expect(mismatches).toEqual([]);
+	});
 });

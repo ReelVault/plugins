@@ -4,6 +4,7 @@
 	"type": "module",
 	"scripts": {
 		"build-catalog": "bun scripts/build-catalog.ts",
+		"check-compat": "bun scripts/check-compat.1.4.0.ts",
 		"test": "bun test scripts/",
 		"lint": "biome check . && oxlint --type-aware",
 		"lint:fix": "biome check --write .",

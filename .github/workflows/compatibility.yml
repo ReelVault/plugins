@@ -1,0 +1,103 @@
+name: Plugin compatibility (SDK 1.4.0)
+
+# X57 — smoke-test every official plugin against the freshly built SDK 1.4.0
+# before a server major. Additive: builds and checks only, never publishes.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      sdk-ref:
+        description: SDK ref to build against
+        required: false
+        type: string
+        default: main
+      server-ref:
+        description: ReelVault server ref carrying the manifest v2 contract
+        required: false
+        type: string
+        default: main
+  workflow_call:
+    inputs:
+      sdk-ref:
+        required: false
+        type: string
+        default: main
+      server-ref:
+        required: false
+        type: string
+        default: main
+
+concurrency:
+  group: plugins-compat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out plugins
+        uses: actions/checkout@v4
+        with:
+          path: plugins
+
+      - name: Check out SDK
+        uses: actions/checkout@v4
+        with:
+          repository: ReelVault/sdk
+          ref: ${{ inputs.sdk-ref || 'main' }}
+          path: sdk
+
+      - name: Check out server (manifest v2 contract reference)
+        uses: actions/checkout@v4
+        with:
+          repository: ReelVault/reelvault
+          ref: ${{ inputs.server-ref || 'main' }}
+          path: reelvault
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Build SDK
+        working-directory: sdk
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Check the server manifest contract is present
+        run: test -f reelvault/src/plugins/lifecycle/manifest/manifest-v2.validator.ts
+
+      - name: Install plugin and UI dependencies
+        working-directory: plugins
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile
+          for dir in plugins/* plugins/*/ui; do
+            [ -f "$dir/package.json" ] || continue
+            (cd "$dir" && bun install)
+          done
+
+      - name: Point every plugin at the freshly built SDK
+        working-directory: plugins
+        run: |
+          set -euo pipefail
+          mkdir -p node_modules/@reelvault
+          rm -rf node_modules/@reelvault/sdk
+          ln -s ../../../sdk node_modules/@reelvault/sdk
+          while IFS= read -r -d '' installed; do
+            rm -rf "$installed"
+            ln -s "$(realpath --relative-to="$(dirname "$installed")" "$GITHUB_WORKSPACE/sdk")" "$installed"
+          done < <(find plugins -path '*/node_modules/@reelvault/sdk' -prune -print0)
+          node -e "const v=require('./node_modules/@reelvault/sdk/package.json').version; if(v!=='1.4.0'){console.error('expected SDK 1.4.0, got '+v);process.exit(1)}"
+
+      - name: Run X57 compatibility gate
+        working-directory: plugins
+        run: bun run check-compat
+
+      - name: Run plugin tests
+        working-directory: plugins
+        run: bun run test
