@@ -3,6 +3,7 @@ import type {
 	MetadataProvider,
 	MetadataProviderContext,
 	ProviderEpisodeResult,
+	ProviderMediaType,
 	ProviderMetadataResult,
 	ProviderSearchResult,
 	ProviderSeasonResult,
@@ -34,7 +35,7 @@ export function createOmdbProvider(config: OmdbConfig): MetadataProvider {
 			api = new OMDbApi(config.apiKey, config.plot, context.http);
 		},
 
-		async search(type: "movie" | "tv_show", query: string, year?: number): Promise<ProviderSearchResult[]> {
+		async search(type: ProviderMediaType, query: string, year?: number): Promise<ProviderSearchResult[]> {
 			if (!query.trim()) return [];
 			try {
 				return await searchTitles(getApi(), type, query, year);
@@ -44,7 +45,7 @@ export function createOmdbProvider(config: OmdbConfig): MetadataProvider {
 			}
 		},
 
-		async getDetails(type: "movie" | "tv_show", externalId: string): Promise<ProviderMetadataResult | null> {
+		async getDetails(type: ProviderMediaType, externalId: string): Promise<ProviderMetadataResult | null> {
 			try {
 				return await getDetails(getApi(), type, externalId);
 			} catch (error) {
@@ -53,7 +54,7 @@ export function createOmdbProvider(config: OmdbConfig): MetadataProvider {
 			}
 		},
 
-		async getDetailsByExternalIds(type: "movie" | "tv_show", identifiers: ExternalIdentifiers): Promise<ProviderMetadataResult | null> {
+		async getDetailsByExternalIds(type: ProviderMediaType, identifiers: ExternalIdentifiers): Promise<ProviderMetadataResult | null> {
 			const imdbId = identifiers.imdb?.trim();
 			if (!isValidImdbId(imdbId)) return null;
 			try {
@@ -64,7 +65,7 @@ export function createOmdbProvider(config: OmdbConfig): MetadataProvider {
 			}
 		},
 
-		async getImages(type: "movie" | "tv_show", externalId: string): Promise<Array<{ type: "poster" | "backdrop"; url: string }>> {
+		async getImages(type: ProviderMediaType, externalId: string): Promise<Array<{ type: "poster" | "backdrop"; url: string }>> {
 			try {
 				const details = await getApi().byId(externalId);
 				const poster = details?.Poster;

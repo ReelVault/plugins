@@ -282,6 +282,14 @@ for (const pluginDirName of (await readdir(PLUGINS_DIR, { withFileTypes: true })
 	const sourceDir = join(PLUGINS_DIR, pluginDirName);
 	const { manifest, source } = parsePluginManifest(await readFile(join(sourceDir, "plugin.json"), "utf8"));
 	const sidecar = await readCatalogSidecar(join(sourceDir, "catalog.json"));
+	const changelog = optionalString(source, "changelog") ?? sidecar.changelog;
+	const minServerVersion = optionalString(source, "minServerVersion") ?? sidecar.minServerVersion;
+	// plugin.json owns the released version; a stale changelog heading must not ship.
+	const [changelogFirstLine = ""] = (await Bun.file(join(sourceDir, "changelog.md")).text()).split("\n");
+	const changelogHeading = changelogFirstLine.trim();
+	if (changelogHeading !== `# v${manifest.version}`) {
+		throw new Error(`${manifest.id}: changelog.md must start with "# v${manifest.version}" (found "${changelogHeading}")`);
+	}
 	const previous = previousEntries.find((candidate) => candidate.id === manifest.id);
 
 	const zipName = `${manifest.id}-${manifest.version}.zip`;
@@ -294,8 +302,8 @@ for (const pluginDirName of (await readdir(PLUGINS_DIR, { withFileTypes: true })
 		category: sidecar.category ?? "other",
 		...(sidecar.homepage ? { homepage: sidecar.homepage } : {}),
 		...(sidecar.iconUrl ? { iconUrl: sidecar.iconUrl } : {}),
-		...(sidecar.changelog ? { changelog: sidecar.changelog } : {}),
-		...(sidecar.minServerVersion ? { minServerVersion: sidecar.minServerVersion } : {}),
+		...(changelog ? { changelog } : {}),
+		...(minServerVersion ? { minServerVersion } : {}),
 		...(manifest.capabilities ? { capabilities: manifest.capabilities } : {}),
 	};
 

@@ -1,7 +1,8 @@
 {
 	"compilerOptions": {
 		"target": "esnext",
-		"lib": ["ESNext", "DOM"],
+		"lib": ["ESNext", "DOM", "DOM.Iterable"],
+		"jsx": "react-jsx",
 		"module": "ESNext",
 		"moduleResolution": "bundler",
 		"rootDir": ".",
@@ -35,6 +36,6 @@
 			"@/*": ["./src/*"]
 		}
 	},
-	"include": ["**/*.ts"],
+	"include": ["**/*.ts", "**/*.tsx"],
 	"exclude": ["node_modules", "dist"]
 }

@@ -2,6 +2,8 @@ import type {
 	MetadataProvider,
 	MetadataProviderContext,
 	ProviderEpisodeResult,
+	ProviderImageResult,
+	ProviderMediaType,
 	ProviderMetadataResult,
 	ProviderRequestHints,
 	ProviderSearchResult,
@@ -16,15 +18,6 @@ import { getDetailsSeries } from "./routes/details-series";
 import { searchMovie } from "./routes/search-movie";
 import { searchSeries } from "./routes/search-series";
 import { TMDBApi } from "./tmdb";
-
-interface ProviderImageResult {
-	type: "poster" | "backdrop";
-	url: string;
-	width?: number;
-	height?: number;
-	language?: string;
-	score?: number;
-}
 
 export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 	let api: TMDBApi | undefined;
@@ -46,7 +39,7 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 			api = new TMDBApi(config.apiKey, config.language, config.searchLanguage, config.fallbackLanguage);
 		},
 
-		async search(type: "movie" | "tv_show", query: string, year?: number, hints?: ProviderRequestHints): Promise<ProviderSearchResult[]> {
+		async search(type: ProviderMediaType, query: string, year?: number, hints?: ProviderRequestHints): Promise<ProviderSearchResult[]> {
 			if (!query.trim()) return [];
 			try {
 				if (type === "tv_show") {
@@ -60,7 +53,7 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 			}
 		},
 
-		async getDetails(type: "movie" | "tv_show", externalId: string, hints?: ProviderRequestHints): Promise<ProviderMetadataResult | null> {
+		async getDetails(type: ProviderMediaType, externalId: string, hints?: ProviderRequestHints): Promise<ProviderMetadataResult | null> {
 			try {
 				if (type === "tv_show") {
 					return await getDetailsSeries(getApi(), externalId, hints?.language);
@@ -73,7 +66,7 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 			}
 		},
 
-		async getImages(type: "movie" | "tv_show", externalId: string): Promise<ProviderImageResult[]> {
+		async getImages(type: ProviderMediaType, externalId: string): Promise<ProviderImageResult[]> {
 			try {
 				const id = Number(externalId);
 				const imageLanguages: Array<"pl" | "en" | "null"> = ["pl", "en", "null"];

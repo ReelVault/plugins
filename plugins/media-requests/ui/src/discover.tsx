@@ -1,3 +1,4 @@
+import type { ProviderMediaType } from "@reelvault/sdk/plugin";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { GenreTile, MediaAvailabilityState, MediaCard, MediaRequest, MediaRequestStatus } from "../../types";
 import { createApi, type DiscoverQuery } from "./api";
@@ -36,7 +37,7 @@ interface GenreView {
 	loading: boolean;
 }
 
-type SearchFilter = "all" | "movie" | "tv_show";
+type SearchFilter = "all" | ProviderMediaType;
 
 const SEARCH_FILTERS: SearchFilter[] = ["all", "movie", "tv_show"];
 

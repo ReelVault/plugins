@@ -1,4 +1,4 @@
-import type { PluginHost, ProviderSearchResult } from "@reelvault/sdk/plugin";
+import type { PluginHost, ProviderMediaType, ProviderSearchResult } from "@reelvault/sdk/plugin";
 import type { CinemamodeConfig } from "../config";
 import type { PreRollCacheEntry, PreRollEntry, PreRollResponse } from "../types";
 import { TmdbClient } from "./tmdb.client";
@@ -49,7 +49,7 @@ export class PreRollManager {
 	constructor(host: PluginHost, config: CinemamodeConfig) {
 		this.host = host;
 		this.config = config;
-		this.tmdb = new TmdbClient(config.tmdbApiKey, config.language);
+		this.tmdb = new TmdbClient(config.tmdbApiKey, config.language, host.http.fetch);
 	}
 
 	async getPreRoll(mediaFileId: string): Promise<PreRollResponse> {
@@ -89,7 +89,7 @@ export class PreRollManager {
 
 	private async resolveSource(
 		mediaFileId: string,
-	): Promise<{ type: "movie" | "tv_show"; tmdbId: string; tmdbExternalId: string; title: string } | null> {
+	): Promise<{ type: ProviderMediaType; tmdbId: string; tmdbExternalId: string; title: string } | null> {
 		const media = await this.host.media.get(mediaFileId);
 		if (!media) return null;
 
@@ -108,7 +108,7 @@ export class PreRollManager {
 	}
 
 	private async buildEntries(source: {
-		type: "movie" | "tv_show";
+		type: ProviderMediaType;
 		tmdbId: string;
 		tmdbExternalId: string;
 		title: string;
@@ -134,7 +134,7 @@ export class PreRollManager {
 	}
 
 	private async collectCandidates(source: {
-		type: "movie" | "tv_show";
+		type: ProviderMediaType;
 		tmdbId: string;
 		tmdbExternalId: string;
 		title: string;

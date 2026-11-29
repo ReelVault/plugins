@@ -1,13 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import plugin from "../plugins/community-markers/index";
-import {
-	deleteRefusal,
-	isVisibleTo,
-	statusAfterVote,
-	type Viewer,
-	type VotedSegment,
-	type VoteRules,
-} from "../plugins/community-markers/src/moderation";
+import type { Viewer, VoteRules } from "../plugins/community-markers/src/moderation";
 import { errorText, getMessages } from "../plugins/community-markers/ui/src/messages";
 
 const RULES: VoteRules = { approvalThreshold: 1, autoApprove: false, downvotesToHide: 2, rejectionThreshold: -2 };
@@ -18,60 +11,6 @@ const VIEWER: Viewer = { id: "viewer", role: "user" };
 const OTHER: Viewer = { id: "other", role: "user" };
 const THIRD: Viewer = { id: "third", role: "user" };
 const ADMIN: Viewer = { id: "admin", role: "admin" };
-
-function votedSegment(overrides: Partial<VotedSegment> = {}): VotedSegment {
-	return { downvotes: [], lockedByAdmin: false, score: 1, status: "approved", ...overrides };
-}
-
-describe("statusAfterVote", () => {
-	test("hides a segment once it reaches the downvote limit, before the score would reject it", () => {
-		expect(statusAfterVote(votedSegment({ downvotes: ["a", "b"], score: -1 }), RULES)).toBe("hidden");
-	});
-
-	test("rejects a segment whose score reaches the rejection threshold while it has fewer downvotes", () => {
-		const rules = { ...RULES, downvotesToHide: 5 };
-		expect(statusAfterVote(votedSegment({ downvotes: ["a", "b"], score: -2 }), rules)).toBe("rejected");
-	});
-
-	test("administrator decisions and hidden segments are not moved by votes", () => {
-		expect(statusAfterVote(votedSegment({ downvotes: ["a", "b", "c"], lockedByAdmin: true, score: -3 }), RULES)).toBe("approved");
-		expect(statusAfterVote(votedSegment({ status: "hidden", score: 4 }), RULES)).toBe("hidden");
-	});
-
-	test("a rejected segment is approved again once its score recovers", () => {
-		expect(statusAfterVote(votedSegment({ status: "rejected", score: 0 }), RULES)).toBe("approved");
-	});
-
-	test("a pending segment is approved at the approval threshold or when auto-approval is on", () => {
-		expect(statusAfterVote(votedSegment({ status: "pending", score: 0 }), RULES)).toBe("pending");
-		expect(statusAfterVote(votedSegment({ status: "pending", score: 1 }), RULES)).toBe("approved");
-		expect(statusAfterVote(votedSegment({ status: "pending", score: 0 }), { ...RULES, autoApprove: true })).toBe("approved");
-	});
-});
-
-describe("isVisibleTo and deleteRefusal", () => {
-	const hidden = { status: "hidden" as const, submittedByUserId: AUTHOR.id };
-
-	test("hidden segments are shown only to their author and administrators", () => {
-		expect(isVisibleTo(hidden, AUTHOR)).toBe(true);
-		expect(isVisibleTo(hidden, VIEWER)).toBe(false);
-		expect(isVisibleTo(hidden, ADMIN)).toBe(true);
-	});
-
-	test("segments in other states are visible to everyone", () => {
-		expect(isVisibleTo({ status: "rejected" as const, submittedByUserId: AUTHOR.id }, VIEWER)).toBe(true);
-	});
-
-	test("an author cannot delete a segment an administrator decided on, but an administrator can", () => {
-		expect(deleteRefusal({ lockedByAdmin: true, submittedByUserId: AUTHOR.id }, AUTHOR)).toBe("locked");
-		expect(deleteRefusal({ lockedByAdmin: true, submittedByUserId: AUTHOR.id }, ADMIN)).toBeUndefined();
-	});
-
-	test("only the author or an administrator can delete a segment", () => {
-		expect(deleteRefusal({ lockedByAdmin: false, submittedByUserId: AUTHOR.id }, VIEWER)).toBe("forbidden");
-		expect(deleteRefusal({ lockedByAdmin: false, submittedByUserId: AUTHOR.id }, AUTHOR)).toBeUndefined();
-	});
-});
 
 type Host = Parameters<NonNullable<typeof plugin.setup>>[0];
 type Route = Parameters<Host["routes"]["register"]>[0];

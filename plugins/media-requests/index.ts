@@ -1,4 +1,4 @@
-import { definePlugin, type ProviderDiscoveryCategory } from "@reelvault/sdk/plugin";
+import { definePlugin, type ProviderDiscoveryCategory, type ProviderMediaType } from "@reelvault/sdk/plugin";
 import { config } from "./config";
 import { AvailabilityService } from "./src/availability";
 import { AvailabilityChecker } from "./src/availability-checker";
@@ -6,7 +6,7 @@ import { DiscoverService } from "./src/discover-service";
 import { GenreTilesService } from "./src/genre-tiles";
 import { ProviderAccess } from "./src/provider-access";
 import { RequestConflictError, RequestNotFoundError, RequestPermissionError, RequestsManager } from "./src/requests-manager";
-import type { CreateMediaRequestInput, MediaRequestStatus, MediaRequestType } from "./types";
+import type { CreateMediaRequestInput, MediaRequestStatus } from "./types";
 
 const DISCOVERY_CATEGORIES: ReadonlySet<string> = new Set([
 	"trending",
@@ -18,7 +18,7 @@ const DISCOVERY_CATEGORIES: ReadonlySet<string> = new Set([
 	"similar",
 ]);
 
-function parseMediaType(value: string | undefined): MediaRequestType {
+function parseMediaType(value: string | undefined): ProviderMediaType {
 	return value === "tv_show" ? "tv_show" : "movie";
 }
 

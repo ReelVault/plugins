@@ -1,4 +1,4 @@
-import type { PluginFetch, PluginHost } from "@reelvault/sdk/plugin";
+import type { PluginFetch, PluginHost, ProviderMediaType } from "@reelvault/sdk/plugin";
 import type { TrailersConfig } from "../config";
 import type { TrailerInfo, TrailersStats } from "../types";
 import { TmdbTrailersClient } from "./tmdb-trailers.client";
@@ -69,13 +69,13 @@ function firstNonEmpty(...values: Array<string | undefined>): string {
 interface TrailerQueryOptions {
 	tmdbId?: number | undefined;
 	title?: string | undefined;
-	mediaType?: "movie" | "tv_show" | undefined;
+	mediaType?: ProviderMediaType | undefined;
 	year?: number | undefined;
 }
 
 interface ResolvedTrailerContext {
 	title: string | undefined;
-	mediaType: "movie" | "tv_show";
+	mediaType: ProviderMediaType;
 	tmdbId: number | undefined;
 	year: number | undefined;
 }
@@ -177,7 +177,7 @@ export class TrailersManager {
 
 	private async resolveContext(metadataId: string | undefined, options?: TrailerQueryOptions): Promise<ResolvedTrailerContext> {
 		let title = options?.title?.trim();
-		let mediaType: "movie" | "tv_show" = options?.mediaType === "tv_show" ? "tv_show" : "movie";
+		let mediaType: ProviderMediaType = options?.mediaType === "tv_show" ? "tv_show" : "movie";
 		let tmdbId = options?.tmdbId;
 		let year = options?.year;
 

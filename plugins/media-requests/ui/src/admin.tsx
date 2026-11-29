@@ -1,3 +1,4 @@
+import type { ProviderMediaType } from "@reelvault/sdk/plugin";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { MediaRequest, MediaRequestStatus, RequestsSummary } from "../../types";
 import { createApi } from "./api";
@@ -9,7 +10,7 @@ import { usePluginHost } from "./host-context";
 import { getMessages, type Messages } from "./messages";
 
 type StatusFilter = "all" | MediaRequestStatus;
-type TypeFilter = "all" | "movie" | "tv_show";
+type TypeFilter = "all" | ProviderMediaType;
 
 const STATUS_FILTERS: StatusFilter[] = ["all", "pending", "approved", "in_progress", "available", "rejected"];
 const TYPE_FILTERS: TypeFilter[] = ["all", "movie", "tv_show"];

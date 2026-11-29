@@ -1,4 +1,4 @@
-import type { PluginFetch } from "@reelvault/sdk/plugin";
+import type { PluginFetch, ProviderMediaType } from "@reelvault/sdk/plugin";
 
 interface TmdbVideoResult {
 	id: string;
@@ -84,9 +84,9 @@ export class TmdbTrailersClient {
 	 */
 	async searchTmdbId(
 		title: string,
-		mediaType: "movie" | "tv_show",
+		mediaType: ProviderMediaType,
 		year?: number,
-	): Promise<{ id: number; mediaType: "movie" | "tv_show" } | null> {
+	): Promise<{ id: number; mediaType: ProviderMediaType } | null> {
 		if (!this.apiKey) return null;
 
 		const primaryEndpoint = mediaType === "movie" ? "/search/movie" : "/search/tv";
@@ -146,7 +146,7 @@ export class TmdbTrailersClient {
 	 */
 	async fetchTrailer(
 		tmdbId: number,
-		mediaType: "movie" | "tv_show",
+		mediaType: ProviderMediaType,
 	): Promise<{ key: string; name: string; official: boolean; language: string; site: "YouTube" } | null> {
 		const langCode = this.preferredLang.split("-")[0]?.toLowerCase() ?? "pl";
 

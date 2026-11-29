@@ -1,3 +1,5 @@
+import type { PluginFetch, ProviderMediaType } from "@reelvault/sdk/plugin";
+
 interface TmdbVideoResult {
 	id: string;
 	iso_639_1: string;
@@ -40,10 +42,12 @@ function parseVideoResults(payload: unknown): TmdbVideoResult[] {
 export class TmdbClient {
 	private readonly apiKey: string;
 	private readonly preferredLang: string;
+	private readonly fetch: PluginFetch;
 
-	constructor(apiKey?: string, preferredLang = "pl-PL") {
+	constructor(apiKey: string | undefined, preferredLang: string, fetch: PluginFetch) {
 		this.apiKey = (apiKey ?? "").trim();
 		this.preferredLang = preferredLang;
+		this.fetch = fetch;
 	}
 
 	imageUrl(path: string | undefined | null, size = "w780"): string | undefined {
@@ -52,7 +56,7 @@ export class TmdbClient {
 	}
 
 	/** Best official trailer for a TMDB movie/show id, or null when none exists. */
-	async fetchTrailer(tmdbId: number, mediaType: "movie" | "tv_show"): Promise<{ key: string; name: string } | null> {
+	async fetchTrailer(tmdbId: number, mediaType: ProviderMediaType): Promise<{ key: string; name: string } | null> {
 		const langCode = this.preferredLang.split("-")[0]?.toLowerCase() ?? "pl";
 
 		let videos = await this.queryVideos(`/${mediaType === "movie" ? "movie" : "tv"}/${tmdbId}/videos`, langCode);
@@ -104,7 +108,7 @@ export class TmdbClient {
 				url.searchParams.set("api_key", this.apiKey);
 			}
 
-			const res = await fetch(url, {
+			const res = await this.fetch(url, {
 				headers: this.apiKey.startsWith("ey")
 					? { Authorization: `Bearer ${this.apiKey}`, Accept: "application/json" }
 					: { Accept: "application/json" },
