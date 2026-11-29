@@ -1,6 +1,5 @@
+import type { ProviderMediaType } from "@reelvault/sdk/plugin";
 export type MediaRequestStatus = "pending" | "approved" | "in_progress" | "available" | "rejected";
-
-export type MediaRequestType = "movie" | "tv_show";
 
 export interface MediaRequestUser {
 	userId: string;
@@ -11,7 +10,7 @@ export interface MediaRequestUser {
 export interface MediaRequest {
 	id: string;
 	title: string;
-	mediaType: MediaRequestType;
+	mediaType: ProviderMediaType;
 	year?: number;
 	tmdbId?: string;
 	imdbId?: string;
@@ -32,7 +31,7 @@ export interface MediaRequest {
 
 export interface CreateMediaRequestInput {
 	title: string;
-	mediaType: MediaRequestType;
+	mediaType: ProviderMediaType;
 	year?: number;
 	tmdbId?: string;
 	imdbId?: string;
@@ -129,7 +128,7 @@ export interface MediaCrewMember {
 export interface GenreTile {
 	id: string;
 	name: string;
-	mediaType: MediaRequestType;
+	mediaType: ProviderMediaType;
 	backdropPath?: string;
 }
 
@@ -137,7 +136,7 @@ export interface GenreTile {
 export interface MediaCard {
 	providerId: string;
 	externalId: string;
-	mediaType: MediaRequestType;
+	mediaType: ProviderMediaType;
 	title: string;
 	year?: number;
 	posterPath?: string;

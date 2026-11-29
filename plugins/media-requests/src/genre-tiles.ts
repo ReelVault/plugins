@@ -1,4 +1,5 @@
-import type { GenreTile, MediaRequestType } from "../types";
+import type { ProviderMediaType } from "@reelvault/sdk/plugin";
+import type { GenreTile } from "../types";
 import type { DiscoverService } from "./discover-service";
 
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -17,7 +18,7 @@ export class GenreTilesService {
 		this.discover = discover;
 	}
 
-	async list(type: MediaRequestType, providerId?: string): Promise<GenreTile[]> {
+	async list(type: ProviderMediaType, providerId?: string): Promise<GenreTile[]> {
 		const key = `${providerId ?? "*"}:${type}`;
 		const cached = this.cache.get(key);
 		if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.tiles;

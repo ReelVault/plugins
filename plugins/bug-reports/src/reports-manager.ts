@@ -25,7 +25,9 @@ const MAX_LOG_CHARS = 16_000;
 const READ_BATCH_SIZE = 20;
 
 /** The report conflicts with the active-report limit or the storage cap. */
-export class ReportConflictError extends Error {}
+export class ReportConflictError extends Error {
+	readonly code = "bug_reports.conflict";
+}
 
 /** The report id does not match any stored report. */
 export class ReportNotFoundError extends Error {}

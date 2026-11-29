@@ -4,10 +4,8 @@
 		"lib": ["ESNext", "DOM"],
 		"module": "ESNext",
 		"moduleResolution": "bundler",
-
 		"rootDir": ".",
 		"outDir": "./dist",
-
 		"strict": true,
 		"noUnusedLocals": true,
 		"noUnusedParameters": true,
@@ -18,7 +16,6 @@
 		"noImplicitOverride": true,
 		"allowUnreachableCode": false,
 		"allowUnusedLabels": false,
-
 		"composite": true,
 		"declaration": true,
 		"declarationMap": true,
@@ -26,22 +23,18 @@
 		"removeComments": false,
 		"importHelpers": false,
 		"preserveConstEnums": true,
-
 		"esModuleInterop": true,
 		"allowSyntheticDefaultImports": true,
 		"forceConsistentCasingInFileNames": true,
 		"isolatedModules": true,
 		"verbatimModuleSyntax": false,
-
 		"skipLibCheck": true,
 		"skipDefaultLibCheck": true,
-
 		"types": ["@types/bun"],
-
 		"paths": {
 			"@/*": ["./src/*"]
 		}
 	},
-	"include": ["next-env.d.ts", "**/*.ts"],
+	"include": ["**/*.ts"],
 	"exclude": ["node_modules", "dist"]
 }

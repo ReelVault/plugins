@@ -1,7 +1,7 @@
-import type { ProviderSearchResult } from "@reelvault/sdk/plugin";
+import type { ProviderMediaType, ProviderSearchResult } from "@reelvault/sdk/plugin";
 import { extractYear, getImageUrl, type OMDbApi } from "../omdb";
 
-export async function searchTitles(api: OMDbApi, type: "movie" | "tv_show", query: string, year?: number): Promise<ProviderSearchResult[]> {
+export async function searchTitles(api: OMDbApi, type: ProviderMediaType, query: string, year?: number): Promise<ProviderSearchResult[]> {
 	const omdbType = type === "tv_show" ? "series" : "movie";
 	let results = await api.search(query, omdbType, year);
 	if (results.length === 0 && year) {

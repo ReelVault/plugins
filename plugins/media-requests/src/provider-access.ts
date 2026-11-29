@@ -2,16 +2,16 @@ import type {
 	PluginHost,
 	ProviderDiscoveryCategory,
 	ProviderDiscoveryResult,
+	ProviderMediaType,
 	ProviderMetadataResult,
 	ProviderResultGenre,
 	ProviderSearchResponse,
 	ProviderSeasonResult,
 	ProviderStatus,
 } from "@reelvault/sdk/plugin";
-import type { MediaRequestType } from "../types";
 
 export interface DiscoveryQuery {
-	type: MediaRequestType;
+	type: ProviderMediaType;
 	category: ProviderDiscoveryCategory;
 	page: number;
 	window?: "day" | "week";
@@ -60,7 +60,7 @@ export class ProviderAccess {
 		}
 	}
 
-	async search(type: MediaRequestType, query: string, providerId?: string): Promise<ProviderSearchResponse[]> {
+	async search(type: ProviderMediaType, query: string, providerId?: string): Promise<ProviderSearchResponse[]> {
 		try {
 			return await this.host.providers.search({ type, query, providerId });
 		} catch (error) {
@@ -69,7 +69,7 @@ export class ProviderAccess {
 		}
 	}
 
-	async getDetails(providerId: string, type: MediaRequestType, externalId: string): Promise<ProviderMetadataResult | null> {
+	async getDetails(providerId: string, type: ProviderMediaType, externalId: string): Promise<ProviderMetadataResult | null> {
 		try {
 			return await this.host.providers.getDetails(providerId, type, externalId);
 		} catch (error) {
@@ -87,7 +87,7 @@ export class ProviderAccess {
 		}
 	}
 
-	async getGenres(type: MediaRequestType, providerId?: string): Promise<ProviderResultGenre[]> {
+	async getGenres(type: ProviderMediaType, providerId?: string): Promise<ProviderResultGenre[]> {
 		try {
 			return await this.host.providers.getGenres(type, providerId);
 		} catch (error) {

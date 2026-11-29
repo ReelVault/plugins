@@ -1,5 +1,5 @@
-import type { MetadataAvailability, PluginHost } from "@reelvault/sdk/plugin";
-import type { MediaAvailabilityState, MediaRequest, MediaRequestType } from "../types";
+import type { MetadataAvailability, PluginHost, ProviderMediaType } from "@reelvault/sdk/plugin";
+import type { MediaAvailabilityState, MediaRequest } from "../types";
 import type { RequestsManager } from "./requests-manager";
 
 export interface ItemAvailability {
@@ -31,7 +31,7 @@ export class AvailabilityService {
 
 	async resolve(
 		providerId: string,
-		mediaType: MediaRequestType,
+		mediaType: ProviderMediaType,
 		items: readonly AvailabilityInput[],
 	): Promise<Map<string, ItemAvailability>> {
 		const externalIds = [...new Set(items.map((item) => item.externalId).filter((id) => id.length > 0))];
@@ -81,7 +81,7 @@ export class AvailabilityService {
 		return `${providerId ?? "tmdb"}:${externalId}`;
 	}
 
-	private titleKey(mediaType: MediaRequestType, title: string, year?: number): string {
+	private titleKey(mediaType: ProviderMediaType, title: string, year?: number): string {
 		return `${mediaType}:${title.trim().toLowerCase()}:${year ?? ""}`;
 	}
 }
