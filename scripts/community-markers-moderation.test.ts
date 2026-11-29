@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createPluginTestHost } from "@reelvault/sdk/testing";
 import plugin from "../plugins/community-markers/index";
 import type { Viewer, VoteRules } from "../plugins/community-markers/src/moderation";
 import { errorText, getMessages } from "../plugins/community-markers/ui/src/messages";
@@ -25,31 +26,23 @@ interface ErrorBody {
 	code: string;
 }
 
-/** A plugin host with in-memory storage that hands out copies, like the real store. */
 async function startService() {
-	const storage = new Map<string, unknown>();
-	const markers = new Map<string, unknown>();
-	const routes: Route[] = [];
+	const host = createPluginTestHost({ ...RULES });
+	host.setMediaFile({ id: FILE, metadataId: "meta-1", fileName: "file-1.mkv", available: true });
 
-	const host = {
-		config: RULES,
-		logger: { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined },
-		storage: {
-			get: async (key: string) => (storage.has(key) ? structuredClone(storage.get(key)) : undefined),
-			set: async (key: string, value: unknown) => storage.set(key, structuredClone(value)),
+	// The SDK host stamps its own test-plugin id on markers; observe the lists the
+	// plugin hands to core instead of reading them back under a different id.
+	const synced: Array<{ mediaFileId: string; markers: unknown[] }> = [];
+	const setMarkers = host.markers.set.bind(host.markers);
+	Object.assign(host.markers, {
+		set: (mediaFileId: string, markers: Parameters<typeof host.markers.set>[1]) => {
+			synced.push({ mediaFileId, markers: [...markers] });
+			return setMarkers(mediaFileId, markers);
 		},
-		media: { get: async (id: string) => ({ id }) },
-		markers: {
-			set: async (mediaFileId: string, list: unknown) => markers.set(mediaFileId, structuredClone(list)),
-		},
-		realtime: { broadcast: () => undefined },
-		routes: {
-			register: async (route: Route) => routes.push(route),
-		},
-	};
+	});
 
 	await plugin.setup(host as unknown as Host);
-	return { routes, markers };
+	return { host, routes: host.registeredRoutes, synced };
 }
 
 type Service = Awaited<ReturnType<typeof startService>>;
@@ -89,14 +82,14 @@ describe("community markers service", () => {
 	test("two downvotes hide a segment from the player and from other viewers, but not from its author", async () => {
 		const service = await startService();
 		const id = await submit(service);
-		expect(service.markers.get(FILE)).toHaveLength(1);
+		expect(service.synced.at(-1)?.markers).toHaveLength(1);
 
 		await vote(service, VIEWER, id, -1);
-		expect(service.markers.get(FILE)).toHaveLength(1);
+		expect(service.synced.at(-1)?.markers).toHaveLength(1);
 
 		const second = await vote(service, OTHER, id, -1);
 		expect((second.body as SegmentBody).status).toBe("hidden");
-		expect(service.markers.get(FILE)).toEqual([]);
+		expect(service.synced.at(-1)?.markers).toEqual([]);
 
 		expect(await visibleIds(service, VIEWER)).toEqual([]);
 		expect(await visibleIds(service, AUTHOR)).toEqual([id]);
@@ -127,7 +120,7 @@ describe("community markers service", () => {
 
 		await vote(service, VIEWER, id, -1);
 		await vote(service, OTHER, id, -1);
-		expect(service.markers.get(FILE)).toHaveLength(1);
+		expect(service.synced.at(-1)?.markers).toHaveLength(1);
 
 		const refused = await call(service, "DELETE", "/segments", { user: AUTHOR, query: { id, mediaFileId: FILE } });
 		expect(refused.status).toBe(409);
@@ -156,6 +149,25 @@ describe("community markers service", () => {
 		const unknown = await vote(service, VIEWER, "missing", 1);
 		expect(unknown.status).toBe(404);
 		expect((unknown.body as ErrorBody).code).toBe("segment.not_found");
+	});
+
+	test("parallel submissions for different files both enter the admin index", async () => {
+		const service = await startService();
+		const otherFile = "file-2";
+		service.host.setMediaFile({ id: otherFile, metadataId: "meta-2", fileName: "file-2.mkv", available: true });
+
+		await Promise.all([
+			submit(service),
+			call(service, "POST", "/segments", {
+				user: AUTHOR,
+				body: { mediaFileId: otherFile, type: "intro", startSeconds: 0, endSeconds: 30 },
+			}),
+		]);
+
+		const listed = await call(service, "GET", "/admin/segments", { user: ADMIN });
+		const segments = listed.body as { segments: Array<{ mediaFileId: string }> };
+		const files = segments.segments.map((segment) => segment.mediaFileId).toSorted();
+		expect(files).toEqual([FILE, otherFile].toSorted());
 	});
 });
 

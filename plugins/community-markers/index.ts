@@ -99,12 +99,12 @@ export default definePlugin(config, {
 
 		async function registerMediaFile(mediaFileId: string): Promise<void> {
 			try {
-				const stored = await host.storage.get(REGISTERED_FILES_KEY);
-				const list = isStringArray(stored) ? stored : [];
-				if (!list.includes(mediaFileId)) {
-					list.push(mediaFileId);
-					await host.storage.set(REGISTERED_FILES_KEY, list);
-				}
+				// One shared key across every file: use the host's per-key lock so
+				// parallel submissions for different files cannot overwrite each other.
+				await host.storage.update(REGISTERED_FILES_KEY, (stored) => {
+					const list = isStringArray(stored) ? stored : [];
+					return list.includes(mediaFileId) ? list : [...list, mediaFileId];
+				});
 			} catch (err) {
 				host.logger.warn("Failed to register mediaFileId index", { mediaFileId, err });
 			}

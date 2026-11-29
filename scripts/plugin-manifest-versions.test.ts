@@ -3,6 +3,8 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 const PLUGINS_ROOT = join(import.meta.dir, "..", "plugins");
+const FIRST_LINE = /\r?\n/;
+const CHANGELOG_HEADING = /^# v(\d+\.\d+\.\d+)$/;
 
 /** The version a manifest declares, or undefined when the file or field is missing. */
 async function declaredVersion(path: string): Promise<string | undefined> {
@@ -13,6 +15,15 @@ async function declaredVersion(path: string): Promise<string | undefined> {
 	const version = typeof parsed === "object" && parsed !== null ? Reflect.get(parsed, "version") : undefined;
 
 	return typeof version === "string" ? version : undefined;
+}
+
+/** The version in the first changelog heading, e.g. `# v1.0.3`. */
+async function changelogVersion(path: string): Promise<string | undefined> {
+	const file = Bun.file(path);
+	if (!(await file.exists())) return undefined;
+
+	const firstLine = (await file.text()).split(FIRST_LINE, 1)[0]?.trim() ?? "";
+	return CHANGELOG_HEADING.exec(firstLine)?.[1];
 }
 
 describe("plugin manifest versions", () => {
@@ -39,6 +50,22 @@ describe("plugin manifest versions", () => {
 			if (pluginVersion === undefined || packageVersion === undefined) continue;
 
 			if (pluginVersion !== packageVersion) mismatches.push(`${name}: plugin.json ${pluginVersion}, package.json ${packageVersion}`);
+		}
+
+		expect(mismatches).toEqual([]);
+	});
+
+	test("the changelog heading of every plugin matches its manifest version", async () => {
+		const mismatches: string[] = [];
+
+		for (const name of await readdir(PLUGINS_ROOT)) {
+			const pluginVersion = await declaredVersion(join(PLUGINS_ROOT, name, "plugin.json"));
+			if (pluginVersion === undefined) continue;
+
+			const headingVersion = await changelogVersion(join(PLUGINS_ROOT, name, "changelog.md"));
+			if (headingVersion !== pluginVersion) {
+				mismatches.push(`${name}: plugin.json ${pluginVersion}, changelog ${headingVersion ?? "missing"}`);
+			}
 		}
 
 		expect(mismatches).toEqual([]);

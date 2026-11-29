@@ -211,7 +211,7 @@ export default definePlugin(config, {
 				if (!input) {
 					return {
 						status: 400,
-						body: { error: "The 'title' field is required." },
+						body: { code: "bug_reports.invalid_report", error: "The 'title' field is required." },
 					};
 				}
 
@@ -249,11 +249,11 @@ export default definePlugin(config, {
 					};
 				} catch (err: unknown) {
 					if (err instanceof ReportConflictError) {
-						return { status: 409, body: { error: err.message } };
+						return { status: 409, body: { code: err.code, error: err.message } };
 					}
 
 					host.logger.error("Failed to create the bug report", err, { userId });
-					return { status: 500, body: { error: "Failed to create the report." } };
+					return { status: 500, body: { code: "bug_reports.create_failed", error: "Failed to create the report." } };
 				}
 			},
 		});
