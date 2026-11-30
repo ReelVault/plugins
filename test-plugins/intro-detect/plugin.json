@@ -1,0 +1,46 @@
+{
+	"id": "org.reelvault.test.intro-detect",
+	"name": "Intro/Outro Detect",
+	"version": "1.0.0",
+	"description": "Development-only proof plugin: detects recurring intros and end credits from audio envelopes and writes native markers.",
+	"entry": "./index.ts",
+	"apiVersion": 2,
+	"minServerVersion": "1.4.0",
+	"capabilities": ["mediaRead", "ffmpegRun", "markers", "jobs", "eventHandler", "storage", "httpRoute"],
+	"permissions": [
+		{
+			"name": "mediaRead",
+			"reason": "Reads media file paths, metadata ids and source revisions to decide which file to analyze and whether its cache entry is fresh."
+		},
+		{
+			"name": "ffmpegRun",
+			"reason": "Runs a bounded ffmpeg analysis command that decodes audio to mono PCM on stdout; no media file is modified."
+		},
+		{
+			"name": "markers",
+			"reason": "Writes native intro and credits markers and replaces only markers previously owned by this plugin."
+		},
+		{
+			"name": "jobs",
+			"reason": "Registers the analysis, backfill and cleanup jobs and enqueues deduplicated work from events and the admin UI."
+		},
+		{
+			"name": "eventHandler",
+			"reason": "Listens for media.file.ready and media.file.technical-data-updated to schedule analysis automatically."
+		},
+		{
+			"name": "storage",
+			"reason": "Stores compact quantized-audio fingerprints and the last-analysis summary for freshness checks and admin reporting."
+		},
+		{
+			"name": "httpRoute",
+			"reason": "Serves the admin status page data (GET /status) and the manual re-analysis button endpoint (POST /analyze); no public routes."
+		}
+	],
+	"contributes": {
+		"jobs": ["analyze-intro", "backfill-intros", "cleanup-intros"],
+		"events": ["media.file.ready", "media.file.technical-data-updated"],
+		"routes": [{ "method": "GET", "path": "/status", "access": "admin" }, { "method": "POST", "path": "/analyze", "access": "user" }],
+		"ui": "./ui.json"
+	}
+}

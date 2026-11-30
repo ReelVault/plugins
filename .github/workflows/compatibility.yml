@@ -98,6 +98,14 @@ jobs:
         working-directory: plugins
         run: bun run check-compat
 
+      - name: Check test plugins
+        working-directory: plugins
+        run: |
+          set -euo pipefail
+          for d in test-plugins/plugin-probe test-plugins/kitchen-sink test-plugins/watch-together test-plugins/intro-detect; do
+            bun scripts/check-plugin.ts --dir "$d" --strict-tests
+          done
+
       - name: Run plugin tests
         working-directory: plugins
         run: bun run test

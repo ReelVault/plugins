@@ -1,0 +1,469 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, sep } from "node:path";
+import { formatReport, runCheckPlugin } from "./check-plugin";
+import type { Diagnostic } from "./lib/check-plugin/common";
+import { MAX_SOURCE_FILE_BYTES, MAX_SOURCE_FILES, MAX_SOURCE_LINE_LENGTH, sourceFiles } from "./lib/check-plugin/source";
+
+let dir: string;
+
+beforeEach(() => {
+	dir = mkdtempSync(join(tmpdir(), "check-plugin-"));
+});
+
+afterEach(() => {
+	rmSync(dir, { recursive: true, force: true });
+});
+
+function write(file: string, content: string): void {
+	const path = join(dir, file);
+	mkdirSync(dirname(path), { recursive: true });
+	writeFileSync(path, content);
+}
+
+function manifest(overrides: Record<string, unknown> = {}): string {
+	return JSON.stringify(
+		{
+			id: "org.reelvault.demo",
+			name: "Demo",
+			version: "1.0.0",
+			entry: "./index.ts",
+			capabilities: ["httpFetch", "storage"],
+			...overrides,
+		},
+		null,
+		"\t",
+	);
+}
+
+function setup(): void {
+	write("plugin.json", manifest());
+	write("package.json", JSON.stringify({ version: "1.0.0" }));
+	write("index.ts", 'await host.storage.set("key", 1);\n');
+}
+
+function summary(report: { readonly diagnostics: readonly Diagnostic[] }): Array<[string, string]> {
+	return report.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.message]);
+}
+
+const TESTS_MISSING = ["TESTS_MISSING", "no *.test.ts found next to the plugin or in its test folder"] as const;
+const TESTS_MISSING_ERROR: Diagnostic = {
+	file: "plugin.json",
+	line: 1,
+	severity: "error",
+	code: "TESTS_MISSING",
+	message: "no *.test.ts found next to the plugin or in its test folder",
+};
+
+describe("check-plugin", () => {
+	test("accepts a v1 plugin whose host calls match declared capabilities", async () => {
+		setup();
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([[...TESTS_MISSING]]);
+		expect(report.errors).toBe(0);
+		expect(report.warnings).toBe(1);
+		expect(report.ok).toBe(true);
+	});
+
+	test("accepts a v2 plugin whose permissions cover declared capabilities", async () => {
+		write(
+			"plugin.json",
+			manifest({
+				apiVersion: 2,
+				permissions: [
+					{ name: "httpFetch", reason: "fetch artwork" },
+					{ name: "storage", reason: "persist settings" },
+				],
+			}),
+		);
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([[...TESTS_MISSING]]);
+		expect(report.errors).toBe(0);
+	});
+
+	test("rejects a v2 plugin with an undeclared permission", async () => {
+		write("plugin.json", manifest({ apiVersion: 2, permissions: [{ name: "httpFetch", reason: "fetch artwork" }] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			[...TESTS_MISSING],
+			["MANIFEST_PERMISSION_MISSING", "apiVersion 2 is missing a permission for 'storage'"],
+		]);
+		expect(report.errors).toBe(1);
+		expect(report.ok).toBe(false);
+	});
+
+	test("validates service contract ids separately from operation ids", async () => {
+		const id = "org.reelvault.test.kitchen-sink.probe";
+		write(
+			"plugin.json",
+			manifest({
+				provides: [{ id, version: "1.0.0" }],
+				requires: [{ id, version: "^1.0.0" }],
+				contributes: { services: [{ id, version: "1.0.0" }] },
+			}),
+		);
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		write(
+			"plugin.json",
+			manifest({
+				provides: [{ id: "foo-", version: "1.0.0" }],
+				requires: [{ id: ".foo", version: "1.0.0" }],
+				contributes: { services: [{ id: "Foo", version: "1.0.0" }] },
+			}),
+		);
+
+		const invalid = await runCheckPlugin({ dir });
+		expect(invalid.errors).toBe(3);
+		const diagnostics = summary(invalid);
+		expect(diagnostics).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest contributes.services[0].id is not a valid service id (contributes.services[0])",
+		]);
+		expect(diagnostics).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest provides[0].id is not a valid service id (provides[0])",
+		]);
+		expect(diagnostics).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest requires[0].id is not a valid service id (requires[0])",
+		]);
+	});
+
+	test("rejects a bare fetch call and suggests the host API", async () => {
+		setup();
+		write("index.ts", 'const response = await fetch("https://example.com");\n');
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			["FORBIDDEN_API", "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)"],
+			[...TESTS_MISSING],
+		]);
+		const forbidden = report.diagnostics.find((diagnostic) => diagnostic.code === "FORBIDDEN_API");
+		expect(forbidden).toEqual({
+			file: "index.ts",
+			line: 1,
+			severity: "error",
+			code: "FORBIDDEN_API",
+			message: "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)",
+		});
+	});
+
+	test("rejects host.http.fetch when httpFetch is not declared", async () => {
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.http.fetch("https://example.com");\n');
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			["HOST_CAPABILITY_UNDECLARED", "host.http.fetch requires capability 'httpFetch' which is not declared in plugin.json"],
+			[...TESTS_MISSING],
+		]);
+	});
+
+	test("maps operation hooks to the searchHooks capability", async () => {
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'host.operations.before("search.query", () => undefined);\n');
+
+		const rejected = await runCheckPlugin({ dir });
+		expect(summary(rejected)).toEqual([
+			["HOST_CAPABILITY_UNDECLARED", "host.operations.before requires capability 'searchHooks' which is not declared in plugin.json"],
+			[...TESTS_MISSING],
+		]);
+
+		write("plugin.json", manifest({ capabilities: ["searchHooks"] }));
+		const accepted = await runCheckPlugin({ dir });
+		expect(summary(accepted)).toEqual([[...TESTS_MISSING]]);
+	});
+
+	test("rejects a capability outside the SDK vocabulary", async () => {
+		write("plugin.json", manifest({ capabilities: ["telepathy"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", "export const answer = 42;\n");
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			[...TESTS_MISSING],
+			["MANIFEST_CAPABILITY_UNKNOWN", "manifest capability 'telepathy' is not in PLUGIN_CAPABILITY_SET"],
+		]);
+	});
+
+	test("rejects a UI surface that declares both a tag and a schema", async () => {
+		setup();
+		write(
+			"ui.json",
+			JSON.stringify(
+				{
+					name: "Demo",
+					version: "1.0.0",
+					entry: "./dist/ui/index.js",
+					pages: [{ id: "main", path: "main", name: "Main", tag: "demo-panel", schema: { body: [] } }],
+				},
+				null,
+				"\t",
+			),
+		);
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			[...TESTS_MISSING],
+			["UI_SURFACE_SOURCE_INVALID", "ui.json pages[0] must declare exactly one of tag, schema or schemaRef"],
+		]);
+	});
+
+	test("resolves schema dialog references to a declared dialog", async () => {
+		setup();
+		write(
+			"ui.json",
+			JSON.stringify(
+				{
+					name: "Demo",
+					version: "1.0.0",
+					dialogs: [{ id: "report", title: "Report", schema: { body: [] } }],
+					pages: [
+						{
+							id: "main",
+							path: "main",
+							name: "Main",
+							schema: { body: [{ type: "button", label: "Open", action: { type: "openDialog", dialog: "report" } }] },
+						},
+					],
+				},
+				null,
+				"\t",
+			),
+		);
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([[...TESTS_MISSING]]);
+	});
+
+	test("rejects a package.json version that differs from the manifest", async () => {
+		setup();
+		write("package.json", JSON.stringify({ version: "1.0.1" }));
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			["VERSION_MISMATCH", "package.json version '1.0.1' does not match plugin.json version '1.0.0'"],
+			[...TESTS_MISSING],
+		]);
+	});
+
+	test("rejects a changelog heading for a different version", async () => {
+		setup();
+		write("changelog.md", "# v0.9.0\n\n- Changed something.\n");
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			["CHANGELOG_VERSION_MISMATCH", "changelog.md first line must be '# v1.0.0' (found '# v0.9.0')"],
+			[...TESTS_MISSING],
+		]);
+	});
+
+	test("allows a documented forbidden API only on the same line", async () => {
+		setup();
+		write("index.ts", 'const response = fetch("https://example.com"); // check-plugin: allow fixture probe\n');
+
+		const allowed = await runCheckPlugin({ dir });
+		expect(summary(allowed)).toEqual([[...TESTS_MISSING]]);
+
+		write("index.ts", '// check-plugin: allow fixture probe\nconst response = fetch("https://example.com");\n');
+		const rejected = await runCheckPlugin({ dir });
+		expect(summary(rejected)).toEqual([
+			["FORBIDDEN_API", "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)"],
+			[...TESTS_MISSING],
+		]);
+		const forbidden = rejected.diagnostics.find((diagnostic) => diagnostic.code === "FORBIDDEN_API");
+		expect(forbidden?.line).toBe(2);
+	});
+
+	test("warns about unknown host methods without failing the check", async () => {
+		setup();
+		write("index.ts", 'host.telemetry.track("page-view");\n');
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			["HOST_METHOD_UNKNOWN", "unknown host method 'host.telemetry.track'; update the checker if this is a supported API"],
+			[...TESTS_MISSING],
+		]);
+		expect(report.diagnostics.find((diagnostic) => diagnostic.code === "HOST_METHOD_UNKNOWN")?.severity).toBe("warning");
+		expect(report.ok).toBe(true);
+	});
+
+	test("fails on missing tests only in strict mode", async () => {
+		setup();
+
+		const report = await runCheckPlugin({ dir, strictTests: true });
+
+		expect(report.diagnostics).toEqual([TESTS_MISSING_ERROR]);
+		expect(report.errors).toBe(1);
+		expect(report.ok).toBe(false);
+	});
+
+	test("reports a missing plugin directory as an actionable error", async () => {
+		const missing = join(dir, "absent");
+
+		const report = await runCheckPlugin({ dir: missing });
+
+		expect(report.diagnostics).toEqual([
+			{
+				file: missing,
+				line: 1,
+				severity: "error",
+				code: "PLUGIN_DIR_MISSING",
+				message: `plugin directory '${missing}' does not exist`,
+			},
+		]);
+		expect(report.errors).toBe(1);
+	});
+
+	test("skips build output, dependencies and non-TypeScript sources", async () => {
+		write("plugin.json", manifest());
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		const fetchCall = 'const response = fetch("https://example.com");\n';
+		write("ui/dist/index.js", "x".repeat(MAX_SOURCE_LINE_LENGTH + 1));
+		write("build/bundle.ts", fetchCall);
+		write("node_modules/pkg/index.ts", fetchCall);
+		write("vendor/lib.ts", fetchCall);
+		write("coverage/report.ts", fetchCall);
+		write("src/generated.min.ts", fetchCall);
+		write("src/ok.ts", "export const ok = 1;\n");
+
+		const files = await sourceFiles(dir, dir);
+		expect(files.map((path) => relative(dir, path).split(sep).join("/"))).toEqual(["src/ok.ts"]);
+
+		const report = await runCheckPlugin({ dir });
+		expect(summary(report)).toEqual([[...TESTS_MISSING]]);
+	});
+
+	test("warns for a source file above the byte cap without reading it", async () => {
+		setup();
+		const content = `const response = fetch("https://example.com");\n${"x".repeat(MAX_SOURCE_FILE_BYTES)}`;
+		const size = Buffer.byteLength(content);
+		write("src/large.ts", content);
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			[...TESTS_MISSING],
+			["SOURCE_FILE_TOO_LARGE", `source file is ${size} bytes; skip analysis above ${MAX_SOURCE_FILE_BYTES} bytes`],
+		]);
+		expect(report.errors).toBe(0);
+		expect(report.diagnostics.some((diagnostic) => diagnostic.code === "FORBIDDEN_API")).toBe(false);
+	});
+
+	test("warns for a minified-looking source line without scanning it", async () => {
+		setup();
+		write("src/minified.ts", `const response = fetch("https://example.com");${"x".repeat(MAX_SOURCE_LINE_LENGTH)}`);
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			[...TESTS_MISSING],
+			["SOURCE_FILE_MINIFIED", `source file has a line longer than ${MAX_SOURCE_LINE_LENGTH} characters and was skipped`],
+		]);
+		expect(report.errors).toBe(0);
+	});
+
+	test("caps the number of analyzed source files", async () => {
+		write("plugin.json", manifest());
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		for (let index = 0; index < MAX_SOURCE_FILES + 1; index += 1)
+			write(`src/f${String(index).padStart(3, "0")}.ts`, "export const n = 0;\n");
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			["SOURCE_FILE_LIMIT", `source analysis is limited to ${MAX_SOURCE_FILES} files; skipped 1 file`],
+			[...TESTS_MISSING],
+		]);
+		expect(report.errors).toBe(0);
+	});
+
+	test("scans a normal UI TypeScript file without tripping the token cap", async () => {
+		write("plugin.json", manifest({ capabilities: ["httpFetch"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		const lines: string[] = [];
+		for (let index = 0; index < 499; index += 1) lines.push(`export const value${index} = ${index};`);
+		lines.push("export const css = `color: #fff; background: #123456;`;");
+		lines.push('const state = host.storage.get("key");');
+		write("ui/index.ts", `${lines.join("\n")}\n`);
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			[...TESTS_MISSING],
+			["HOST_CAPABILITY_UNDECLARED", "host.storage.get requires capability 'storage' which is not declared in plugin.json"],
+		]);
+		expect(report.diagnostics.find((diagnostic) => diagnostic.code === "HOST_CAPABILITY_UNDECLARED")).toEqual({
+			file: "ui/index.ts",
+			line: 501,
+			severity: "error",
+			code: "HOST_CAPABILITY_UNDECLARED",
+			message: "host.storage.get requires capability 'storage' which is not declared in plugin.json",
+		});
+		expect(report.diagnostics.some((diagnostic) => diagnostic.code === "SOURCE_TOKENS_LIMIT")).toBe(false);
+	});
+
+	test("ignores template tooling sources but still checks runtime fetch", async () => {
+		write("plugin.json", manifest());
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.test.ts", 'test("plugin works", () => undefined);\n');
+		write("scripts/build.ts", 'import { mkdirSync } from "node:fs";\nconst child = Bun.spawn(["echo", "build"]);\n');
+		write("scripts/check.ts", 'import { readFileSync } from "node:fs";\n');
+		write("scripts/check.test.ts", 'import { writeFileSync } from "node:fs";\n');
+		write("scripts/postinstall.ts", 'const child = Bun.spawn(["echo", "install"]);\n');
+		write("tests/e2e.ts", 'import { readFileSync } from "node:fs";\n');
+		write("src/detect.ts", "export const detected = true;\n");
+		write("src/detect.test.ts", 'import { readFileSync } from "node:fs";\n');
+		write("ui/schema.ts", "export const schema = 1;\n");
+
+		const clean = await runCheckPlugin({ dir });
+
+		expect(summary(clean)).toEqual([]);
+		expect(clean.errors).toBe(0);
+		expect(clean.warnings).toBe(0);
+
+		write("index.ts", 'const response = fetch("https://example.com");\n');
+		const rejected = await runCheckPlugin({ dir });
+
+		expect(summary(rejected)).toEqual([["FORBIDDEN_API", "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)"]]);
+	});
+
+	test("emits machine-readable diagnostics with severity in JSON mode", async () => {
+		setup();
+
+		const report = await runCheckPlugin({ dir });
+		const parsed: unknown = JSON.parse(formatReport(report, true));
+
+		expect(parsed).toEqual({
+			ok: true,
+			errors: 0,
+			warnings: 1,
+			diagnostics: [{ ...TESTS_MISSING_ERROR, severity: "warning" }],
+		});
+	});
+});

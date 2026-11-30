@@ -1,0 +1,48 @@
+{
+	"id": "org.reelvault.test.watch-together",
+	"name": "Watch Together",
+	"version": "1.0.0",
+	"description": "Development-only proof plugin: host-driven synchronized playback, room chat and invite links built on the v2 room primitive.",
+	"entry": "./index.ts",
+	"apiVersion": 2,
+	"minServerVersion": "1.4.0",
+	"capabilities": ["realtimeRooms", "httpRoute", "storage", "notification", "eventHandler"],
+	"permissions": [
+		{
+			"name": "realtimeRooms",
+			"reason": "Opens one bounded room per watch session, adds and removes members, and sends state, chat, ready, member and closed events to room members only."
+		},
+		{
+			"name": "httpRoute",
+			"reason": "Serves the authenticated lobby, create/join/leave, playback state, ready, chat, transfer and invite endpoints; no unauthenticated routes."
+		},
+		{
+			"name": "storage",
+			"reason": "Persists small per-room state, invite tokens and a bounded room index so playback survives realtime room expiry and server restarts."
+		},
+		{
+			"name": "notification",
+			"reason": "Sends an invite notification to a user explicitly named by a room member when they request an invitation link."
+		},
+		{
+			"name": "eventHandler",
+			"reason": "Listens for plugin.disabled so every live room is closed and its bounded state is cleaned up when the plugin is turned off."
+		}
+	],
+	"contributes": {
+		"events": ["plugin.disabled"],
+		"routes": [
+			{ "method": "GET", "path": "/rooms", "access": "user" },
+			{ "method": "POST", "path": "/rooms", "access": "user" },
+			{ "method": "POST", "path": "/rooms/:id/join", "access": "user" },
+			{ "method": "POST", "path": "/rooms/:id/leave", "access": "user" },
+			{ "method": "GET", "path": "/rooms/:id", "access": "user" },
+			{ "method": "POST", "path": "/rooms/:id/state", "access": "user" },
+			{ "method": "POST", "path": "/rooms/:id/ready", "access": "user" },
+			{ "method": "POST", "path": "/rooms/:id/chat", "access": "user" },
+			{ "method": "POST", "path": "/rooms/:id/transfer", "access": "user" },
+			{ "method": "GET", "path": "/rooms/:id/invite", "access": "user" }
+		],
+		"ui": "./ui.json"
+	}
+}
