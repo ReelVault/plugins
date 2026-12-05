@@ -2,9 +2,9 @@
 	"id": "org.reelvault.tmdb",
 	"name": "TMDB Metadata Provider",
 	"version": "1.0.3",
-	"description": "Metadata provider backed by The Movie Database API.",
+	"description": "Metadata provider backed by The Movie Database API, plus an admin page for collection gaps.",
 	"entry": "./index.ts",
-	"capabilities": ["metadataProvider"],
+	"capabilities": ["metadataProvider", "httpRoute", "httpFetch", "metadataRead", "storage"],
 	"csp": {
 		"img-src": ["https://image.tmdb.org"]
 	}
