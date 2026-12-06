@@ -1,3 +1,9 @@
+# Unreleased
+
+### Features
+
+- **Person details** — the provider now returns person details (name, biography, birthday, gender, popularity and profile image) from TMDB. The biography is requested in the requested language and falls back to English when that translation is missing.
+
 # v1.0.3
 
 ### Features

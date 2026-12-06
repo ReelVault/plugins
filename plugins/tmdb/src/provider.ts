@@ -5,6 +5,7 @@ import type {
 	ProviderImageResult,
 	ProviderMediaType,
 	ProviderMetadataResult,
+	ProviderPersonResult,
 	ProviderRequestHints,
 	ProviderSearchResult,
 	ProviderSeasonResult,
@@ -13,6 +14,7 @@ import type { TmdbConfig } from "../config";
 import { discoverTmdb, getTmdbGenres } from "./discovery";
 import { getDetailsEpisode } from "./routes/details-episode";
 import { getDetailsMovie } from "./routes/details-movie";
+import { getDetailsPerson } from "./routes/details-person";
 import { getDetailsSeason } from "./routes/details-season";
 import { getDetailsSeries } from "./routes/details-series";
 import { searchMovie } from "./routes/search-movie";
@@ -133,6 +135,15 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 				// A missing episode is an upstream data gap (404), not a server
 				// failure — the caller falls back to a placeholder episode.
 				logger?.warn("TMDB episode details failed", { externalId, seasonNumber, episodeNumber, error: String(error) });
+				return null;
+			}
+		},
+
+		async getPersonDetails(externalId: string, hints?: ProviderRequestHints): Promise<ProviderPersonResult | null> {
+			try {
+				return await getDetailsPerson(getApi(), externalId, hints?.language);
+			} catch (error) {
+				logger?.error("TMDB person details failed", error, { externalId });
 				return null;
 			}
 		},
