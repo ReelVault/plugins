@@ -7,6 +7,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The merge queue runs the full check before anything reaches main.
+  merge_group:
   workflow_dispatch:
     inputs:
       sdk-ref:
@@ -31,27 +33,31 @@ on:
         default: main
 
 concurrency:
-  group: plugins-compat-${{ github.ref }}
+  group: plugins-compat-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   compatibility:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Check out plugins
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           path: plugins
 
       - name: Check out SDK
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ReelVault/sdk
           ref: ${{ inputs.sdk-ref || 'main' }}
           path: sdk
 
       - name: Check out server (manifest v2 contract reference)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: ReelVault/reelvault
           ref: ${{ inputs.server-ref || 'main' }}

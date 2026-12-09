@@ -45,6 +45,7 @@
 | 16 | Custom CSS / Themes | P2 | Branding and layout | UI slots, CSP, theme tokens |
 | 17 | Calendar / Upcoming | P2 | Release calendar and digests | metadataRead, jobs, notifications, UI |
 | 18 | JustWatch Availability | P2 | Streaming availability badges | metadataProvider, httpFetch, UI |
+| 19 | Fanart.tv Artwork Provider | P2 | Community logos, backdrops, and art for titles TMDB lacks | metadataProvider (getImages), SDK linking method, logo image type |
 
 ---
 
@@ -1147,6 +1148,73 @@ Show where a title is available to stream/rent/buy, with region and deep links, 
 ### Sources
 
 - Community availability requests linked in Sources.
+
+---
+
+## 19. Fanart.tv Artwork Provider
+
+### Goal
+
+Add community artwork from fanart.tv (clear logos, backgrounds, and later clear art, banners, and disc art) to the catalog image picker, next to TMDB, which covers too few titles.
+
+### Demand evidence
+
+- Owner report: TMDB artwork coverage is thin for many titles; fanart.tv is the usual community source for this gap.
+- Still to do before build: collect user requests or forum threads to back this entry.
+
+### Scope
+
+- Artwork-only provider: no search or details. Only `getImages` for movies (TMDB id) and series (TheTVDB id).
+- Type mapping: `hdmovielogo` / `hdtvlogo` / `clearlogo` → `logo`; `moviebackground` / `showbackground` → `backdrop`; `movieposter` / `tvposter` → `poster`.
+- Not in v1: `clearart`, `banner`, `thumb`, `discart`, `characterart`, which have no catalog image slot.
+- Ranking: map fanart `likes` votes to `score`.
+- Language: prefer the request hint, then `en`, then language-neutral (`00`) artwork.
+- Config: project API key (required); optional personal client key for faster updates.
+- Cache per id with a TTL; back off on rate-limit responses.
+
+### Non-goals
+
+- Admin UI in v1.
+- Fanart search (fanart has none).
+- Writing artwork to disk or sidecars (handled by the existing image pipeline).
+
+### Required extension points
+
+- `metadataProvider` with `getImages`. The `MetadataProvider` interface still requires `search`, `getDetails`, `getSeasonDetails`, `getEpisodeDetails`, so an artwork-only plugin needs stub implementations, or the interface must make them optional.
+- A way to link fanart to a metadata record. `getImages` runs only for providers already in `metadata.providers`, and fanart cannot create those links itself. Recommended: a new SDK method (for example `getImagesByExternalIds(type, identifiers)`) that the host calls for every item with its full external-ID map.
+- `logo` in the SDK `ProviderImageType`. Today it is `"poster" | "backdrop"`, while the catalog already accepts `logo`.
+- TheTVDB id in the TMDB provider's `externalIds` for series. Verify this first; fanart keys series by TheTVDB id.
+
+### Permissions
+
+`metadataProvider`, `httpFetch`, `storage`. CSP `img-src`: `https://assets.fanart.tv` (verify the host against the docs).
+
+### Acceptance criteria
+
+- A movie with a TMDB id returns logo, backdrop, and poster options with scores.
+- A series resolves through its TheTVDB id.
+- Missing ids or 404 responses give an empty list, not an error in the picker.
+- Language preference is respected.
+- Without a configured key the plugin stays inactive with a clear config state.
+- Timeouts and rate limits stay isolated, as `fetchImagesByProvider` already does.
+
+### Open decisions
+
+1. Linking: a new host-driven `getImagesByExternalIds` (recommended) versus fanart as a real linked provider through `getDetailsByExternalIds` (hacky; it would show as a match source).
+2. `clearart` / `banner` / `thumb` / `disc`: skip in v1, or extend `CatalogImageType`.
+3. Key model: a project key from fanart.tv versus per-user personal keys. Check fanart.tv terms first.
+
+### Effort / dependencies
+
+- Plugin: S–M (about 1–2 days) once the linking decision is made.
+- SDK and host: M (new method, `logo` type, TheTVDB id exposure).
+- Depends on the metadataProvider contract and the 1.4.0 image picker.
+
+### Sources
+
+- `https://fanart.tv/api-docs/api-v3/`
+- `https://fanarttv.docs.apiary.io/`
+- `https://emby.media/learn/articles/metadata-discovery/services/Metadata-Fanart.html`
 
 ---
 
