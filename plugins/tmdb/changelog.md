@@ -4,6 +4,10 @@
 
 - **Person details** — the provider now returns person details (name, biography, birthday, gender, popularity and profile image) from TMDB. The biography is requested in the requested language and falls back to English when that translation is missing.
 
+### Fixes
+
+- **A missing season is a warning** — a failed TMDB season request is logged as a warning with the title and season number instead of an error.
+
 # v1.0.3
 
 ### Features

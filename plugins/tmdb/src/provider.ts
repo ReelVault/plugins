@@ -118,7 +118,7 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 			try {
 				return await getDetailsSeason(getApi(), externalId, seasonNumber, hints?.language);
 			} catch (error) {
-				logger?.error("TMDB season details failed", error, { externalId, seasonNumber });
+				logger?.warn("TMDB season details failed", { externalId, seasonNumber, error: String(error) });
 				return null;
 			}
 		},
