@@ -3,7 +3,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 
 const PLUGINS_ROOT = join(import.meta.dir, "..", "plugins");
-const FIRST_LINE = /\r?\n/;
+const LINES = /\r?\n/;
 const CHANGELOG_HEADING = /^# v(\d+\.\d+\.\d+)$/;
 
 /** The version a manifest declares, or undefined when the file or field is missing. */
@@ -17,13 +17,21 @@ async function declaredVersion(path: string): Promise<string | undefined> {
 	return typeof version === "string" ? version : undefined;
 }
 
-/** The version in the first changelog heading, e.g. `# v1.0.3`. */
+/**
+ * The version in the first versioned changelog heading, e.g. `# v1.0.3`. A changelog may lead
+ * with `# Unreleased`: that documents pending work, it does not rename the released version.
+ */
 async function changelogVersion(path: string): Promise<string | undefined> {
 	const file = Bun.file(path);
 	if (!(await file.exists())) return undefined;
 
-	const firstLine = (await file.text()).split(FIRST_LINE, 1)[0]?.trim() ?? "";
-	return CHANGELOG_HEADING.exec(firstLine)?.[1];
+	for (const line of (await file.text()).split(LINES)) {
+		const version = CHANGELOG_HEADING.exec(line.trim())?.[1];
+		if (version !== undefined) return version;
+		if (line.startsWith("# ") && !line.startsWith("# Unreleased")) return undefined;
+	}
+
+	return undefined;
 }
 
 describe("plugin manifest versions", () => {
