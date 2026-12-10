@@ -1,4 +1,4 @@
-name: Plugin compatibility (SDK 1.4.0)
+name: Plugin compatibility (SDK main)
 
 # X57 — smoke-test every official plugin against the freshly built SDK 1.4.0
 # before a server major. Additive: builds and checks only, never publishes.
@@ -115,7 +115,7 @@ jobs:
             rm -rf "$installed"
             ln -s "$(realpath --relative-to="$(dirname "$installed")" "$GITHUB_WORKSPACE/sdk")" "$installed"
           done < <(find plugins -path '*/node_modules/@reelvault/sdk' -prune -print0)
-          node -e "const v=require('./node_modules/@reelvault/sdk/package.json').version; if(v!=='1.4.0'){console.error('expected SDK 1.4.0, got '+v);process.exit(1)}"
+          node -e "const p=require.resolve('./node_modules/@reelvault/sdk/package.json'); if(!p.startsWith(process.env.GITHUB_WORKSPACE)){console.error('the SDK resolves outside the checkout: '+p);process.exit(1)}"
 
       - name: Run X57 compatibility gate
         working-directory: plugins
