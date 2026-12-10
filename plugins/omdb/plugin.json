@@ -4,6 +4,7 @@
 	"version": "1.0.2",
 	"description": "Metadata provider backed by the OMDb API (IMDb data).",
 	"entry": "./index.ts",
-	"capabilities": ["metadataProvider"],
+	"capabilities": ["metadataProvider", "httpFetch"],
+	"hosts": ["https://www.omdbapi.com"],
 	"csp": { "img-src": ["https://m.media-amazon.com"] }
 }
