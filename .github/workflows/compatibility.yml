@@ -1,4 +1,4 @@
-name: Plugin compatibility (SDK main)
+name: Plugin compatibility (SDK 1.4.0)
 
 # X57 — smoke-test every official plugin against the freshly built SDK 1.4.0
 # before a server major. Additive: builds and checks only, never publishes.
@@ -12,10 +12,10 @@ on:
   workflow_dispatch:
     inputs:
       sdk-ref:
-        description: SDK ref to build against
+        description: SDK ref to build against (the version check-compat targets)
         required: false
         type: string
-        default: main
+        default: v1.4.0
       server-ref:
         description: ReelVault server ref carrying the manifest v2 contract
         required: false
@@ -26,7 +26,7 @@ on:
       sdk-ref:
         required: false
         type: string
-        default: main
+        default: v1.4.0
       server-ref:
         required: false
         type: string
@@ -55,7 +55,7 @@ jobs:
         uses: actions/checkout@v7
         with:
           repository: ReelVault/sdk
-          ref: ${{ inputs.sdk-ref || 'main' }}
+          ref: ${{ inputs.sdk-ref || 'v1.4.0' }}
           path: sdk
           filter: blob:none
 
