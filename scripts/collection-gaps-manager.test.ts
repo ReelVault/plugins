@@ -33,7 +33,7 @@ function tmdbResponse(input: string | URL, requested: string[]): Response {
 }
 
 function createService(requested: string[] = []) {
-	const host = createPluginTestHost(CONFIG);
+	const host = createPluginTestHost({ ...CONFIG });
 	// The SDK test host's default fetch is a stub; inject a local TMDB responder.
 	Object.assign(host.http, { fetch: (input: string | URL) => tmdbResponse(input, requested) });
 
