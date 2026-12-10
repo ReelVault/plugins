@@ -5,6 +5,7 @@
 	"description": "Metadata provider backed by The Movie Database API, plus an admin page for collection gaps.",
 	"entry": "./index.ts",
 	"capabilities": ["metadataProvider", "httpRoute", "httpFetch", "metadataRead", "storage"],
+	"hosts": ["https://api.themoviedb.org"],
 	"csp": {
 		"img-src": ["https://image.tmdb.org"]
 	}

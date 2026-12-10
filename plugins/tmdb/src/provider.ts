@@ -38,7 +38,7 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 
 		initialize(context) {
 			logger = context.logger;
-			api = new TMDBApi(config.apiKey, config.language, config.searchLanguage, config.fallbackLanguage);
+			api = new TMDBApi(config.apiKey, context.http, config.language, config.searchLanguage, config.fallbackLanguage);
 		},
 
 		async search(type: ProviderMediaType, query: string, year?: number, hints?: ProviderRequestHints): Promise<ProviderSearchResult[]> {
