@@ -1,0 +1,22 @@
+{
+	"id": "org.reelvault.test.plugin-probe",
+	"name": "Plugin Probe",
+	"version": "1.0.0",
+	"description": "Development-only fixture that exercises the ReelVault plugin host API and logs every call and event.",
+	"entry": "./index.ts",
+	"capabilities": [
+		"metadataProvider",
+		"subtitleProvider",
+		"mediaAnalyzer",
+		"httpRoute",
+		"storage",
+		"jobs",
+		"eventHandler",
+		"markers",
+		"notification",
+		"notificationChannel",
+		"accessPolicy",
+		"authProvider",
+		"playbackAuthorize"
+	]
+}

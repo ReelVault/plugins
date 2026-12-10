@@ -1,0 +1,155 @@
+{
+	"name": "Kitchen Sink",
+	"version": "1.0.0",
+	"defaultLocale": "en",
+	"pages": [
+		{
+			"id": "panel",
+			"path": "panel",
+			"name": "Kitchen Sink",
+			"icon": "Activity",
+			"nav": "user",
+			"priority": 100,
+			"schema": {
+				"data": {
+					"status": { "path": "/status" }
+				},
+				"body": [
+					{ "type": "heading", "text": "Kitchen Sink", "level": 2 },
+					{ "type": "text", "text": "Development-only fixture. No secrets, no external calls, no library writes.", "variant": "muted" },
+					{
+						"type": "tabs",
+						"tabs": [
+							{
+								"label": "Status",
+								"children": [
+									{
+										"type": "card",
+										"title": "Registration summary",
+										"description": "The body returned by GET /status.",
+										"children": [
+											{ "type": "text", "text": "Label: {{data.status.label}}" },
+											{ "type": "text", "text": "Events: {{data.status.events}}" },
+											{ "type": "code", "text": "{{data.status}}" }
+										]
+									}
+								]
+							},
+							{
+								"label": "Actions",
+								"children": [
+									{
+										"type": "button",
+										"label": "Refresh status",
+										"icon": "RefreshCw",
+										"variant": "outline",
+										"action": { "type": "refresh", "sources": ["status"] }
+									},
+									{
+										"type": "button",
+										"label": "Echo a message",
+										"icon": "Send",
+										"action": {
+											"type": "call",
+											"path": "/echo",
+											"method": "POST",
+											"body": { "message": "hello from panel" },
+											"successToast": "Echoed"
+										}
+									},
+									{
+										"type": "button",
+										"label": "Notify me",
+										"icon": "Bell",
+										"action": {
+											"type": "call",
+											"path": "/notify",
+											"method": "POST",
+											"body": { "message": "hello from panel" },
+											"successToast": "Notification created"
+										}
+									},
+									{
+										"type": "button",
+										"label": "Open info",
+										"icon": "Info",
+										"variant": "ghost",
+										"action": { "type": "openDialog", "dialog": "info" }
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		}
+	],
+	"dialogs": [
+		{
+			"id": "info",
+			"title": "Kitchen Sink info",
+			"icon": "Info",
+			"size": "md",
+			"schema": {
+				"data": {
+					"status": { "path": "/status" }
+				},
+				"body": [
+					{ "type": "heading", "text": "Kitchen Sink info", "level": 3 },
+					{ "type": "text", "text": "Manifest v2 fixture for stable plugin extension points.", "variant": "muted" },
+					{ "type": "code", "text": "{{data.status}}" }
+				]
+			}
+		}
+	],
+	"tabs": {
+		"admin-plugin": [
+			{
+				"id": "kitchensink",
+				"host": "admin-plugin",
+				"label": "Kitchen Sink",
+				"icon": "Activity",
+				"page": "panel",
+				"priority": 100
+			}
+		]
+	},
+	"slots": {
+		"player-footer": [
+			{
+				"id": "kitchensink-player-footer",
+				"label": "Kitchen Sink",
+				"icon": "Activity",
+				"action": { "type": "page", "page": "panel" }
+			}
+		],
+		"details-action-bar": [
+			{
+				"id": "kitchensink-details-info",
+				"label": "Kitchen Sink info",
+				"icon": "Info",
+				"action": { "type": "dialog", "dialog": "info" }
+			}
+		],
+		"dashboard-section": [
+			{
+				"id": "kitchensink-dashboard-status",
+				"label": "Kitchen Sink status",
+				"icon": "Activity",
+				"schema": {
+					"data": { "status": { "path": "/status" } },
+					"body": [
+						{
+							"type": "card",
+							"title": "Kitchen Sink status",
+							"description": "The same /status payload, rendered in a dashboard row.",
+							"children": [{ "type": "text", "text": "Events: {{data.status.events}}" }]
+						}
+					]
+				}
+			}
+		]
+	},
+	"searchProvider": { "endpoint": "/search" },
+	"playbackPreRoll": { "endpoint": "/pre-roll" }
+}

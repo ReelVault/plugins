@@ -58,6 +58,7 @@ pnpm-debug.log*
 
 /plugins/*/dist/
 /plugins/*/ui/dist/
+/test-plugins/*/ui/dist/
 /plugins/*/build/
 /dist/.build/
 /dist/tsconfig.tsbuildinfo
@@ -123,3 +124,5 @@ repomix-output*
 /data
 secrets.env
 **/config.json
+
+node_modules

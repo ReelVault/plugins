@@ -1,7 +1,8 @@
+import type { ProviderMediaType } from "@reelvault/sdk/plugin";
 export interface TrailerInfo {
 	metadataId: string;
 	title: string;
-	mediaType: "movie" | "tv_show";
+	mediaType: ProviderMediaType;
 	trailerKey: string;
 	trailerUrl: string;
 	site: "YouTube";

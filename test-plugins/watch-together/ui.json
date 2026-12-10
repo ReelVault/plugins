@@ -1,0 +1,185 @@
+{
+	"name": "Watch Together",
+	"version": "1.0.0",
+	"defaultLocale": "en",
+	"entry": "./ui/dist/index.js",
+	"pages": [
+		{
+			"id": "rooms",
+			"path": "rooms",
+			"name": "Watch Together",
+			"icon": "Users",
+			"nav": "user",
+			"schema": {
+				"data": {
+					"rooms": { "path": "/rooms" }
+				},
+				"onMount": [{ "type": "refresh", "sources": ["rooms"] }],
+				"body": [
+					{
+						"type": "stack",
+						"gap": 16,
+						"children": [
+							{ "type": "heading", "text": "Watch Together (dev)", "level": 2 },
+							{
+								"type": "text",
+								"text": "Create a room or join with a code. The host drives playback; guests follow along automatically.",
+								"variant": "muted"
+							},
+							{
+								"type": "card",
+								"title": "Create a room",
+								"children": [
+									{
+										"type": "field",
+										"name": "mediaFileId",
+										"input": "text",
+										"label": "Media file id",
+										"description": "The library media file the room will watch.",
+										"required": true
+									},
+									{
+										"type": "field",
+										"name": "position",
+										"input": "number",
+										"label": "Start position (seconds)",
+										"default": "0"
+									},
+									{
+										"type": "button",
+										"label": "Create room",
+										"action": {
+											"type": "call",
+											"path": "/rooms",
+											"method": "POST",
+											"body": { "mediaFileId": "{{form.mediaFileId}}", "position": "{{form.position}}" },
+											"successToast": "Room created",
+											"refresh": ["rooms"]
+										}
+									}
+								]
+							},
+							{
+								"type": "card",
+								"title": "Join with a code",
+								"children": [
+									{
+										"type": "field",
+										"name": "roomId",
+										"input": "text",
+										"label": "Room code",
+										"default": "{{params.roomId}}",
+										"required": true
+									},
+									{
+										"type": "field",
+										"name": "inviteToken",
+										"input": "text",
+										"label": "Invite token (optional)",
+										"default": "{{params.invite}}"
+									},
+									{
+										"type": "button",
+										"label": "Join room",
+										"action": {
+											"type": "call",
+											"path": "/rooms",
+											"method": "POST",
+											"body": { "roomId": "{{form.roomId}}", "inviteToken": "{{form.inviteToken}}" },
+											"successToast": "Joined room",
+											"refresh": ["rooms"]
+										}
+									}
+								]
+							},
+							{
+								"type": "card",
+								"title": "Active rooms",
+								"children": [
+									{
+										"type": "table",
+										"source": "rooms",
+										"columns": [
+											{ "label": "Code", "value": "{{item.roomId}}" },
+											{ "label": "Host", "value": "{{item.hostUserId}}" },
+											{ "label": "Media file", "value": "{{item.mediaFileId}}" },
+											{ "label": "Members", "value": "{{item.memberCount}}" },
+											{ "label": "Playing", "value": "{{item.playing}}" }
+										],
+										"rowActions": [
+											{
+												"type": "button",
+												"label": "Open",
+												"action": { "type": "openDialog", "dialog": "room" }
+											}
+										]
+									}
+								]
+							}
+						]
+					}
+				]
+			}
+		}
+	],
+	"dialogs": [
+		{
+			"id": "room",
+			"title": "Join a watch room",
+			"icon": "Users",
+			"size": "md",
+			"schema": {
+				"body": [
+					{
+						"type": "stack",
+						"gap": 12,
+						"children": [
+							{
+								"type": "text",
+								"text": "Enter the room code from the host, or open an invite link to fill both fields.",
+								"variant": "muted"
+							},
+							{
+								"type": "field",
+								"name": "roomId",
+								"input": "text",
+								"label": "Room code",
+								"required": true,
+								"default": "{{params.roomId}}"
+							},
+							{
+								"type": "field",
+								"name": "inviteToken",
+								"input": "text",
+								"label": "Invite token (optional)",
+								"default": "{{params.invite}}"
+							},
+							{
+								"type": "button",
+								"label": "Join room",
+								"action": {
+									"type": "call",
+									"path": "/rooms",
+									"method": "POST",
+									"body": { "roomId": "{{form.roomId}}", "inviteToken": "{{form.inviteToken}}" },
+									"successToast": "Joined room",
+									"close": true
+								}
+							}
+						]
+					}
+				]
+			}
+		}
+	],
+	"slots": {
+		"player-footer": [
+			{
+				"id": "watch-together.controls",
+				"label": "Watch Together controls",
+				"icon": "Users",
+				"element": { "tag": "rv-watch-together-controls" }
+			}
+		]
+	}
+}

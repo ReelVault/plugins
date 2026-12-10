@@ -2,7 +2,10 @@ import type {
 	MetadataProvider,
 	MetadataProviderContext,
 	ProviderEpisodeResult,
+	ProviderImageResult,
+	ProviderMediaType,
 	ProviderMetadataResult,
+	ProviderPersonResult,
 	ProviderRequestHints,
 	ProviderSearchResult,
 	ProviderSeasonResult,
@@ -11,20 +14,12 @@ import type { TmdbConfig } from "../config";
 import { discoverTmdb, getTmdbGenres } from "./discovery";
 import { getDetailsEpisode } from "./routes/details-episode";
 import { getDetailsMovie } from "./routes/details-movie";
+import { getDetailsPerson } from "./routes/details-person";
 import { getDetailsSeason } from "./routes/details-season";
 import { getDetailsSeries } from "./routes/details-series";
 import { searchMovie } from "./routes/search-movie";
 import { searchSeries } from "./routes/search-series";
 import { TMDBApi } from "./tmdb";
-
-interface ProviderImageResult {
-	type: "poster" | "backdrop";
-	url: string;
-	width?: number;
-	height?: number;
-	language?: string;
-	score?: number;
-}
 
 export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 	let api: TMDBApi | undefined;
@@ -46,7 +41,7 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 			api = new TMDBApi(config.apiKey, config.language, config.searchLanguage, config.fallbackLanguage);
 		},
 
-		async search(type: "movie" | "tv_show", query: string, year?: number, hints?: ProviderRequestHints): Promise<ProviderSearchResult[]> {
+		async search(type: ProviderMediaType, query: string, year?: number, hints?: ProviderRequestHints): Promise<ProviderSearchResult[]> {
 			if (!query.trim()) return [];
 			try {
 				if (type === "tv_show") {
@@ -60,7 +55,7 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 			}
 		},
 
-		async getDetails(type: "movie" | "tv_show", externalId: string, hints?: ProviderRequestHints): Promise<ProviderMetadataResult | null> {
+		async getDetails(type: ProviderMediaType, externalId: string, hints?: ProviderRequestHints): Promise<ProviderMetadataResult | null> {
 			try {
 				if (type === "tv_show") {
 					return await getDetailsSeries(getApi(), externalId, hints?.language);
@@ -73,7 +68,7 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 			}
 		},
 
-		async getImages(type: "movie" | "tv_show", externalId: string): Promise<ProviderImageResult[]> {
+		async getImages(type: ProviderMediaType, externalId: string): Promise<ProviderImageResult[]> {
 			try {
 				const id = Number(externalId);
 				const imageLanguages: Array<"pl" | "en" | "null"> = ["pl", "en", "null"];
@@ -123,7 +118,7 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 			try {
 				return await getDetailsSeason(getApi(), externalId, seasonNumber, hints?.language);
 			} catch (error) {
-				logger?.error("TMDB season details failed", error, { externalId, seasonNumber });
+				logger?.warn("TMDB season details failed", { externalId, seasonNumber, error: String(error) });
 				return null;
 			}
 		},
@@ -140,6 +135,15 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 				// A missing episode is an upstream data gap (404), not a server
 				// failure — the caller falls back to a placeholder episode.
 				logger?.warn("TMDB episode details failed", { externalId, seasonNumber, episodeNumber, error: String(error) });
+				return null;
+			}
+		},
+
+		async getPersonDetails(externalId: string, hints?: ProviderRequestHints): Promise<ProviderPersonResult | null> {
+			try {
+				return await getDetailsPerson(getApi(), externalId, hints?.language);
+			} catch (error) {
+				logger?.error("TMDB person details failed", error, { externalId });
 				return null;
 			}
 		},

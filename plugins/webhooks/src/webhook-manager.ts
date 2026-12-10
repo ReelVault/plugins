@@ -30,10 +30,36 @@ function isRetryable(result: DeliveryResult): boolean {
 export class WebhookManager {
 	private readonly host: PluginHost;
 	private readonly config: WebhooksConfig;
+	private readonly cancellation = new AbortController();
 
 	constructor(host: PluginHost, config: WebhooksConfig) {
 		this.host = host;
 		this.config = config;
+	}
+
+	/** Stops queued retry sleeps so no timer outlives plugin unload. */
+	dispose(): void {
+		this.cancellation.abort();
+	}
+
+	/** Resolves false when the wait was cut short by unload. */
+	private waitForRetry(delayMs: number): Promise<boolean> {
+		const { signal } = this.cancellation;
+		if (signal.aborted) return Promise.resolve(false);
+
+		return new Promise((resolve) => {
+			const pending: { timer?: ReturnType<typeof setTimeout> } = {};
+			const onAbort = () => {
+				if (pending.timer !== undefined) clearTimeout(pending.timer);
+				signal.removeEventListener("abort", onAbort);
+				resolve(false);
+			};
+			pending.timer = setTimeout(() => {
+				signal.removeEventListener("abort", onAbort);
+				resolve(true);
+			}, delayMs);
+			signal.addEventListener("abort", onAbort, { once: true });
+		});
 	}
 
 	async getStatus(): Promise<WebhooksStatusResponse> {
@@ -190,9 +216,7 @@ export class WebhookManager {
 		for (const delayMs of RETRY_DELAYS_MS) {
 			if (result.success || !isRetryable(result)) break;
 
-			await new Promise((resolve) => {
-				setTimeout(resolve, delayMs);
-			});
+			if (!(await this.waitForRetry(delayMs))) break;
 			result = await this.send(target, payload);
 		}
 

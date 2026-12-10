@@ -1,5 +1,5 @@
-import type { MetadataAvailability, PluginHost } from "@reelvault/sdk/plugin";
-import type { MediaRequest, MediaRequestType } from "../types";
+import type { MetadataAvailability, PluginHost, ProviderMediaType } from "@reelvault/sdk/plugin";
+import type { MediaRequest } from "../types";
 import type { RequestsManager } from "./requests-manager";
 
 /** Statuses a request can sit in while still waiting for the library. */
@@ -159,7 +159,7 @@ export class AvailabilityChecker {
 	private async findLibraryEntry(
 		providerId: string,
 		externalId: string,
-		mediaType: MediaRequestType,
+		mediaType: ProviderMediaType,
 	): Promise<MetadataAvailability | null> {
 		try {
 			return await this.host.metadata.findByExternalId(providerId, externalId, mediaType);

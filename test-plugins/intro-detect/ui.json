@@ -1,0 +1,124 @@
+{
+	"name": "Intro/Outro Detect",
+	"version": "1.0.0",
+	"defaultLocale": "en",
+	"pages": [
+		{
+			"id": "status",
+			"path": "status",
+			"name": "Intro detection status",
+			"icon": "Scissors",
+			"nav": "admin",
+			"adminOnly": true,
+			"schema": {
+				"data": {
+					"status": { "path": "/status" }
+				},
+				"body": [
+					{
+						"type": "stack",
+						"gap": 16,
+						"children": [
+							{ "type": "heading", "text": "Intro/Outro Detect (dev)", "level": 2 },
+							{
+								"type": "text",
+								"text": "Cache and detection summary from the plugin's admin route. Development-only plugin; not part of the official catalog.",
+								"variant": "muted"
+							},
+							{
+								"type": "stats",
+								"items": [
+									{ "label": "Cached fingerprints", "value": "{{data.status.cacheKeys}}" },
+									{ "label": "Detected intros", "value": "{{data.status.introDetections}}" },
+									{ "label": "Detected credits", "value": "{{data.status.creditsDetections}}" },
+									{ "label": "Minimum confidence", "value": "{{data.status.minConfidence}}" }
+								]
+							},
+							{
+								"type": "card",
+								"title": "Last analysis",
+								"children": [
+									{
+										"type": "text",
+										"text": "{{data.status.lastAnalysis.mediaFileId}} — {{data.status.lastAnalysis.status}} at {{data.status.lastAnalysis.at}}"
+									},
+									{ "type": "text", "text": "autoRun: {{data.status.autoRun}}", "variant": "muted" }
+								]
+							},
+							{
+								"type": "alert",
+								"title": "Automatic analysis",
+								"description": "Set autoRun to false in plugin configuration to stop event-driven analysis. Use the player button to re-run one file manually."
+							}
+						]
+					}
+				]
+			}
+		}
+	],
+	"dialogs": [
+		{
+			"id": "analyze",
+			"title": "Re-run intro analysis",
+			"icon": "Scissors",
+			"size": "md",
+			"schema": {
+				"body": [
+					{
+						"type": "stack",
+						"gap": 12,
+						"children": [
+							{
+								"type": "text",
+								"text": "Enqueue a fresh analysis. This bypasses the cached fingerprint for the current source revision.",
+								"variant": "muted"
+							},
+							{
+								"type": "field",
+								"name": "mediaFileId",
+								"input": "text",
+								"label": "Media file id",
+								"description": "Filled from the current player item when available.",
+								"required": true,
+								"default": "{{params.mediaFileId}}"
+							},
+							{
+								"type": "button",
+								"label": "Re-run analysis",
+								"action": {
+									"type": "call",
+									"path": "/analyze",
+									"method": "POST",
+									"body": { "mediaFileId": "{{form.mediaFileId}}" },
+									"successToast": "Analysis queued",
+									"close": true
+								}
+							}
+						]
+					}
+				]
+			}
+		}
+	],
+	"slots": {
+		"player-footer": [
+			{
+				"id": "intro-detect.analyze",
+				"label": "Re-run intro detection",
+				"icon": "Scissors",
+				"iconOnly": true,
+				"priority": 60,
+				"action": { "type": "dialog", "dialog": "analyze" }
+			}
+		],
+		"details-action-bar": [
+			{
+				"id": "intro-detect.analyze-details",
+				"label": "Re-run intro detection",
+				"icon": "Scissors",
+				"priority": 60,
+				"action": { "type": "dialog", "dialog": "analyze" }
+			}
+		]
+	}
+}

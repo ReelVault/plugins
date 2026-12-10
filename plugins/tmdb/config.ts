@@ -40,6 +40,16 @@ export const config = defineConfig({
 		default: "en-US",
 		pattern: LANGUAGE_TAG,
 	}),
+	cacheHours: field.number({
+		label: { en: "Collection cache (hours)", pl: "Pamięć podręczna kolekcji (godziny)" },
+		description: {
+			en: "How long TMDB collection data for the collection gaps page is cached: 0 disables the cache, 168 keeps it for a week.",
+			pl: "Jak długo przechowywać dane kolekcji z TMDB dla strony braków w kolekcjach: 0 wyłącza pamięć podręczną, 168 przechowuje ją przez tydzień.",
+		},
+		default: 12,
+		min: 0,
+		max: 168,
+	}),
 });
 
 export type TmdbConfig = InferConfig<typeof config>;

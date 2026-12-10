@@ -1,4 +1,4 @@
-import type { ProviderMetadataResult, ProviderSeasonResult } from "@reelvault/sdk/plugin";
+import type { ProviderMediaType, ProviderMetadataResult, ProviderSeasonResult } from "@reelvault/sdk/plugin";
 import {
 	buildCast,
 	buildCrew,
@@ -13,13 +13,13 @@ import {
 	toReleaseDate,
 } from "../omdb";
 
-export async function getDetails(api: OMDbApi, type: "movie" | "tv_show", externalId: string): Promise<ProviderMetadataResult | null> {
+export async function getDetails(api: OMDbApi, type: ProviderMediaType, externalId: string): Promise<ProviderMetadataResult | null> {
 	const details = await api.byId(externalId);
 	if (!details) return null;
 	return mapDetails(details, type, externalId);
 }
 
-function mapDetails(details: OmdbTitleResponse, type: "movie" | "tv_show", externalId: string): ProviderMetadataResult {
+function mapDetails(details: OmdbTitleResponse, type: ProviderMediaType, externalId: string): ProviderMetadataResult {
 	return {
 		externalId: details.imdbID ?? externalId,
 		title: details.Title ?? "Unknown",

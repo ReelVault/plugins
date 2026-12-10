@@ -1,3 +1,4 @@
+import type { ProviderMediaType, ProviderStatus } from "@reelvault/sdk/plugin";
 import type { PluginUiHost } from "@reelvault/sdk/ui";
 import type {
 	ComingSoonResponse,
@@ -11,13 +12,6 @@ import type {
 	MediaSeasonDetails,
 	RequestsSummary,
 } from "../../types";
-
-export interface ProviderStatus {
-	id: string;
-	name: string;
-	version: string;
-	pluginId: string;
-}
 
 export interface RequestsResponse {
 	requests: MediaRequest[];
@@ -43,7 +37,7 @@ async function mutation<T extends object>(promise: Promise<T & ErrorEnvelope>): 
 
 export interface CreateRequestPayload {
 	title: string;
-	mediaType: "movie" | "tv_show";
+	mediaType: ProviderMediaType;
 	year?: number;
 	providerId?: string;
 	externalId?: string;
@@ -56,7 +50,7 @@ export interface CreateRequestPayload {
 
 export interface DiscoverQuery {
 	category: string;
-	mediaType: "movie" | "tv_show";
+	mediaType: ProviderMediaType;
 	page?: number;
 	window?: "day" | "week";
 	genreId?: string;
@@ -68,10 +62,10 @@ export interface DiscoverQuery {
 export interface PluginApi {
 	listProviders(): Promise<{ providers: ProviderStatus[] }>;
 	discover(query: DiscoverQuery): Promise<DiscoverPage>;
-	search(query: { query: string; mediaType: "movie" | "tv_show" }): Promise<MediaSearchResults>;
-	genres(query: { mediaType: "movie" | "tv_show"; providerId?: string }): Promise<{ genres: MediaGenre[] }>;
-	genreTiles(query: { mediaType: "movie" | "tv_show"; providerId?: string }): Promise<{ tiles: GenreTile[] }>;
-	details(query: { providerId: string; externalId: string; mediaType: "movie" | "tv_show" }): Promise<MediaDetails>;
+	search(query: { query: string; mediaType: ProviderMediaType }): Promise<MediaSearchResults>;
+	genres(query: { mediaType: ProviderMediaType; providerId?: string }): Promise<{ genres: MediaGenre[] }>;
+	genreTiles(query: { mediaType: ProviderMediaType; providerId?: string }): Promise<{ tiles: GenreTile[] }>;
+	details(query: { providerId: string; externalId: string; mediaType: ProviderMediaType }): Promise<MediaDetails>;
 	season(query: { providerId: string; externalId: string; seasonNumber: number }): Promise<MediaSeasonDetails>;
 	listRequests(query?: { scope?: string; status?: string; mediaType?: string }): Promise<RequestsResponse>;
 	summary(query?: { scope?: string }): Promise<RequestsSummary>;

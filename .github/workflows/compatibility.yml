@@ -1,0 +1,134 @@
+name: Plugin compatibility (SDK 1.4.0)
+
+# X57 — smoke-test every official plugin against the freshly built SDK 1.4.0
+# before a server major. Additive: builds and checks only, never publishes.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # The merge queue runs the full check before anything reaches main.
+  merge_group:
+  workflow_dispatch:
+    inputs:
+      sdk-ref:
+        description: SDK ref to build against (the version check-compat targets)
+        required: false
+        type: string
+        default: v1.4.0
+      server-ref:
+        description: ReelVault server ref carrying the manifest v2 contract
+        required: false
+        type: string
+        default: main
+  workflow_call:
+    inputs:
+      sdk-ref:
+        required: false
+        type: string
+        default: v1.4.0
+      server-ref:
+        required: false
+        type: string
+        default: main
+
+concurrency:
+  group: plugins-compat-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out plugins
+        uses: actions/checkout@v7
+        with:
+          path: plugins
+          # A blobless clone skips the file contents of history.
+          filter: blob:none
+
+      - name: Check out SDK
+        uses: actions/checkout@v7
+        with:
+          repository: ReelVault/sdk
+          ref: ${{ inputs.sdk-ref || 'v1.4.0' }}
+          path: sdk
+          filter: blob:none
+
+      - name: Check out server (manifest v2 contract reference)
+        uses: actions/checkout@v7
+        with:
+          repository: ReelVault/reelvault
+          ref: ${{ inputs.server-ref || 'main' }}
+          path: reelvault
+          filter: blob:none
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: plugins/package.json
+
+      # The root workspace plus every plugin and UI folder installs its own
+      # node_modules; one cache entry covers all of them, keyed by every lockfile.
+      - name: Cache node_modules
+        uses: actions/cache@v6
+        with:
+          path: |
+            plugins/node_modules
+            plugins/plugins/*/node_modules
+            plugins/plugins/*/ui/node_modules
+            sdk/node_modules
+          key: ${{ runner.os }}-${{ runner.arch }}-node_modules-${{ hashFiles('plugins/bun.lock', 'plugins/plugins/*/bun.lock', 'plugins/plugins/*/ui/bun.lock', 'sdk/bun.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-node_modules-
+
+      - name: Build SDK
+        working-directory: sdk
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Check the server manifest contract is present
+        run: test -f reelvault/src/plugins/lifecycle/manifest/manifest-v2.validator.ts
+
+      - name: Install plugin and UI dependencies
+        working-directory: plugins
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile
+          for dir in plugins/* plugins/*/ui; do
+            [ -f "$dir/package.json" ] || continue
+            (cd "$dir" && bun install)
+          done
+
+      - name: Point every plugin at the freshly built SDK
+        working-directory: plugins
+        run: |
+          set -euo pipefail
+          mkdir -p node_modules/@reelvault
+          rm -rf node_modules/@reelvault/sdk
+          ln -s ../../../sdk node_modules/@reelvault/sdk
+          while IFS= read -r -d '' installed; do
+            rm -rf "$installed"
+            ln -s "$(realpath --relative-to="$(dirname "$installed")" "$GITHUB_WORKSPACE/sdk")" "$installed"
+          done < <(find plugins -path '*/node_modules/@reelvault/sdk' -prune -print0)
+          node -e "const p=require.resolve('./node_modules/@reelvault/sdk/package.json'); if(!p.startsWith(process.env.GITHUB_WORKSPACE)){console.error('the SDK resolves outside the checkout: '+p);process.exit(1)}"
+
+      - name: Run X57 compatibility gate
+        working-directory: plugins
+        run: bun run check-compat
+
+      - name: Check test plugins
+        working-directory: plugins
+        run: |
+          set -euo pipefail
+          for d in test-plugins/plugin-probe test-plugins/kitchen-sink test-plugins/watch-together test-plugins/intro-detect; do
+            bun scripts/check-plugin.ts --dir "$d" --strict-tests
+          done
+
+      - name: Run plugin tests
+        working-directory: plugins
+        run: bun run test

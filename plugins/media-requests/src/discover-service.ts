@@ -1,5 +1,5 @@
-import type { ProviderSearchResult } from "@reelvault/sdk/plugin";
-import type { DiscoverPage, MediaCard, MediaDetails, MediaGenre, MediaRequestType, MediaSearchResults, MediaSeasonDetails } from "../types";
+import type { ProviderMediaType, ProviderSearchResult } from "@reelvault/sdk/plugin";
+import type { DiscoverPage, MediaCard, MediaDetails, MediaGenre, MediaSearchResults, MediaSeasonDetails } from "../types";
 import type { AvailabilityService, ItemAvailability } from "./availability";
 import type { DiscoveryQuery, ProviderAccess } from "./provider-access";
 
@@ -54,7 +54,7 @@ export class DiscoverService {
 		};
 	}
 
-	async genres(type: MediaRequestType, providerId?: string): Promise<MediaGenre[]> {
+	async genres(type: ProviderMediaType, providerId?: string): Promise<MediaGenre[]> {
 		const genres = await this.providers.getGenres(type, providerId);
 		return genres.map((genre) => this.toGenre(genre.id, genre.name));
 	}
@@ -80,7 +80,7 @@ export class DiscoverService {
 		};
 	}
 
-	async search(type: MediaRequestType, query: string): Promise<MediaSearchResults> {
+	async search(type: ProviderMediaType, query: string): Promise<MediaSearchResults> {
 		const groups = await this.providers.search(type, query);
 		const cards: MediaCard[] = [];
 		const seen = new Set<string>();
@@ -97,7 +97,7 @@ export class DiscoverService {
 		return { items: cards };
 	}
 
-	async details(providerId: string, type: MediaRequestType, externalId: string): Promise<MediaDetails | null> {
+	async details(providerId: string, type: ProviderMediaType, externalId: string): Promise<MediaDetails | null> {
 		const metadata = await this.providers.getDetails(providerId, type, externalId);
 		if (!metadata) return null;
 
@@ -154,7 +154,7 @@ export class DiscoverService {
 		};
 	}
 
-	private async toCards(providerId: string, type: MediaRequestType, items: readonly ProviderSearchResult[]): Promise<MediaCard[]> {
+	private async toCards(providerId: string, type: ProviderMediaType, items: readonly ProviderSearchResult[]): Promise<MediaCard[]> {
 		const availability = await this.availability.resolve(
 			providerId,
 			type,
@@ -165,7 +165,7 @@ export class DiscoverService {
 
 	private baseCard(
 		providerId: string,
-		type: MediaRequestType,
+		type: ProviderMediaType,
 		item: Pick<
 			ProviderSearchResult,
 			"externalId" | "title" | "releaseDate" | "posterPath" | "backdropPath" | "overview" | "voteAverage" | "popularity"

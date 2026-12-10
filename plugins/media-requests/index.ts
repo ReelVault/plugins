@@ -1,4 +1,4 @@
-import { definePlugin, type ProviderDiscoveryCategory } from "@reelvault/sdk/plugin";
+import { definePlugin, type ProviderDiscoveryCategory, type ProviderMediaType } from "@reelvault/sdk/plugin";
 import { config } from "./config";
 import { AvailabilityService } from "./src/availability";
 import { AvailabilityChecker } from "./src/availability-checker";
@@ -6,7 +6,7 @@ import { DiscoverService } from "./src/discover-service";
 import { GenreTilesService } from "./src/genre-tiles";
 import { ProviderAccess } from "./src/provider-access";
 import { RequestConflictError, RequestNotFoundError, RequestPermissionError, RequestsManager } from "./src/requests-manager";
-import type { CreateMediaRequestInput, MediaRequestStatus, MediaRequestType } from "./types";
+import type { CreateMediaRequestInput, MediaRequestStatus } from "./types";
 
 const DISCOVERY_CATEGORIES: ReadonlySet<string> = new Set([
 	"trending",
@@ -18,7 +18,7 @@ const DISCOVERY_CATEGORIES: ReadonlySet<string> = new Set([
 	"similar",
 ]);
 
-function parseMediaType(value: string | undefined): MediaRequestType {
+function parseMediaType(value: string | undefined): ProviderMediaType {
 	return value === "tv_show" ? "tv_show" : "movie";
 }
 
@@ -136,7 +136,7 @@ export default definePlugin(config, {
 			path: "/discover",
 			handler: async ({ query }) => {
 				if (!isDiscoveryCategory(query.category)) {
-					return { status: 400, body: { error: "Invalid discovery category." } };
+					return { status: 400, body: { code: "requests.invalid_category", error: "Invalid discovery category." } };
 				}
 
 				const result = await discoverService.discover({
@@ -184,11 +184,14 @@ export default definePlugin(config, {
 				const providerId = query.providerId;
 				const externalId = query.externalId;
 				if (!(providerId && externalId)) {
-					return { status: 400, body: { error: "The 'providerId' and 'externalId' fields are required." } };
+					return {
+						status: 400,
+						body: { code: "requests.params_required", error: "The 'providerId' and 'externalId' fields are required." },
+					};
 				}
 
 				const details = await discoverService.details(providerId, parseMediaType(query.mediaType), externalId);
-				if (!details) return { status: 404, body: { error: "Title details not found." } };
+				if (!details) return { status: 404, body: { code: "requests.details_not_found", error: "Title details not found." } };
 				return { body: details };
 			},
 		});
@@ -201,11 +204,14 @@ export default definePlugin(config, {
 				const providerId = query.providerId;
 				const externalId = query.externalId;
 				if (!(providerId && externalId)) {
-					return { status: 400, body: { error: "The 'providerId' and 'externalId' fields are required." } };
+					return {
+						status: 400,
+						body: { code: "requests.params_required", error: "The 'providerId' and 'externalId' fields are required." },
+					};
 				}
 
 				const season = await discoverService.seasonDetails(providerId, externalId, parsePositiveInt(query.seasonNumber, 1));
-				if (!season) return { status: 404, body: { error: "Season not found." } };
+				if (!season) return { status: 404, body: { code: "requests.season_not_found", error: "Season not found." } };
 				return { body: season };
 			},
 		});
@@ -284,7 +290,7 @@ export default definePlugin(config, {
 				if (!input) {
 					return {
 						status: 400,
-						body: { error: "The 'title' and 'mediaType' ('movie' | 'tv_show') fields are required." },
+						body: { code: "requests.invalid_request", error: "The 'title' and 'mediaType' ('movie' | 'tv_show') fields are required." },
 					};
 				}
 
@@ -306,11 +312,11 @@ export default definePlugin(config, {
 				} catch (err: unknown) {
 					const message = err instanceof Error ? err.message : "Failed to create the request.";
 					if (err instanceof RequestConflictError) {
-						return { status: 409, body: { error: message } };
+						return { status: 409, body: { code: "requests.conflict", error: message } };
 					}
 
 					host.logger.error("Failed to create the request", err, { userId: user.id });
-					return { status: 500, body: { error: "Failed to create the request." } };
+					return { status: 500, body: { code: "requests.create_failed", error: "Failed to create the request." } };
 				}
 			},
 		});
@@ -324,11 +330,11 @@ export default definePlugin(config, {
 				const id = params.id;
 
 				if (!id) {
-					return { status: 400, body: { error: "Missing request ID." } };
+					return { status: 400, body: { code: "requests.id_required", error: "Missing request ID." } };
 				}
 
 				if (!(isRecord(body) && isRequestStatus(body.status))) {
-					return { status: 400, body: { error: "Invalid request status." } };
+					return { status: 400, body: { code: "requests.invalid_status", error: "Invalid request status." } };
 				}
 				const notes = typeof body.notes === "string" ? body.notes : undefined;
 
@@ -343,11 +349,11 @@ export default definePlugin(config, {
 					};
 				} catch (err: unknown) {
 					if (err instanceof RequestNotFoundError) {
-						return { status: 404, body: { error: err.message } };
+						return { status: 404, body: { code: "requests.not_found", error: "Request not found." } };
 					}
 
 					host.logger.error("Failed to update the request", err, { requestId: id });
-					return { status: 500, body: { error: "Failed to update the request." } };
+					return { status: 500, body: { code: "requests.update_failed", error: "Failed to update the request." } };
 				}
 			},
 		});
@@ -359,7 +365,7 @@ export default definePlugin(config, {
 			handler: async ({ params, user }) => {
 				const id = params.id;
 				if (!id) {
-					return { status: 400, body: { error: "Missing request ID." } };
+					return { status: 400, body: { code: "requests.id_required", error: "Missing request ID." } };
 				}
 
 				const isAdmin = user.role === "admin";
@@ -376,14 +382,14 @@ export default definePlugin(config, {
 					};
 				} catch (err: unknown) {
 					if (err instanceof RequestNotFoundError) {
-						return { status: 404, body: { error: err.message } };
+						return { status: 404, body: { code: "requests.not_found", error: "Request not found." } };
 					}
 					if (err instanceof RequestPermissionError) {
-						return { status: 403, body: { error: err.message } };
+						return { status: 403, body: { code: "requests.forbidden", error: "You cannot delete another user's request." } };
 					}
 
 					host.logger.error("Failed to delete the request", err, { requestId: id });
-					return { status: 500, body: { error: "Failed to delete the request." } };
+					return { status: 500, body: { code: "requests.delete_failed", error: "Failed to delete the request." } };
 				}
 			},
 		});

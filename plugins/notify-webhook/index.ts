@@ -13,6 +13,7 @@ export default definePlugin(config, {
 
 				const response = await host.http.fetch(host.config.webhookUrl, {
 					method: "POST",
+					signal: AbortSignal.timeout(10_000),
 					headers: {
 						"content-type": "application/json",
 						...(host.config.authorizationHeader ? { authorization: host.config.authorizationHeader } : {}),

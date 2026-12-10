@@ -1,13 +1,17 @@
 {
 	"name": "reelvault-plugins",
+	"packageManager": "bun@1.4.5",
 	"private": true,
 	"type": "module",
 	"scripts": {
 		"build-catalog": "bun scripts/build-catalog.ts",
+		"check-compat": "bun scripts/check-compat.1.4.0.ts",
+		"check-plugin": "bun scripts/check-plugin.ts",
+		"build:ui": "bunx tsc -p test-plugins/watch-together/ui/tsconfig.json",
 		"test": "bun test scripts/",
 		"lint": "biome check . && oxlint --type-aware",
 		"lint:fix": "biome check --write .",
-		"check-types": "tsc --noEmit",
+		"check-types": "tsc --noEmit && for p in plugins/*/tsconfig.json plugins/*/ui/tsconfig.json; do if [ -f \"$p\" ]; then tsc -p \"$p\" --noEmit || exit 1; fi; done",
 		"deadcode": "knip"
 	},
 	"devDependencies": {

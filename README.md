@@ -45,7 +45,7 @@ These are the official plugins for [ReelVault](https://reelvault.org), a self-ho
 
 | Plugin | ID | What it does |
 | --- | --- | --- |
-| 🎬 [TMDB Metadata Provider](plugins/tmdb/README.md) | `org.reelvault.tmdb` | Titles, overviews and artwork from The Movie Database |
+| 🎬 [TMDB Metadata Provider](plugins/tmdb/README.md) | `org.reelvault.tmdb` | Titles, overviews and artwork from The Movie Database, plus an admin page for missing titles in collections |
 | 🎞️ [OMDb Metadata Provider](plugins/omdb/README.md) | `org.reelvault.omdb` | IMDb data from OMDb |
 | ✂️ [Community Markers](plugins/community-markers/README.md) | `org.reelvault.community-markers` | Shared intro, credits and recap markers, with voting |
 | 📽️ [Trailers](plugins/trailers/README.md) | `org.reelvault.trailers` | On-demand YouTube trailer search and playback |

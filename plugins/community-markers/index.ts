@@ -99,12 +99,12 @@ export default definePlugin(config, {
 
 		async function registerMediaFile(mediaFileId: string): Promise<void> {
 			try {
-				const stored = await host.storage.get(REGISTERED_FILES_KEY);
-				const list = isStringArray(stored) ? stored : [];
-				if (!list.includes(mediaFileId)) {
-					list.push(mediaFileId);
-					await host.storage.set(REGISTERED_FILES_KEY, list);
-				}
+				// One shared key across every file: use the host's per-key lock so
+				// parallel submissions for different files cannot overwrite each other.
+				await host.storage.update(REGISTERED_FILES_KEY, (stored) => {
+					const list = isStringArray(stored) ? stored : [];
+					return list.includes(mediaFileId) ? list : [...list, mediaFileId];
+				});
 			} catch (err) {
 				host.logger.warn("Failed to register mediaFileId index", { mediaFileId, err });
 			}
@@ -450,52 +450,54 @@ export default definePlugin(config, {
 					return { status: 400, body: { code: "segment.params_required" } };
 				}
 
-				const storageKey = `media_segments_${mediaFileId}`;
-				const stored = await host.storage.get(storageKey);
-				const segments = isSegmentSubmissionArray(stored) ? stored : [];
-				const segment = segments.find((s) => s.id === segmentId);
+				return await withMediaFileLock(mediaFileId, async () => {
+					const storageKey = `media_segments_${mediaFileId}`;
+					const stored = await host.storage.get(storageKey);
+					const segments = isSegmentSubmissionArray(stored) ? stored : [];
+					const segment = segments.find((s) => s.id === segmentId);
 
-				if (!segment) {
-					return { status: 404, body: { code: "segment.not_found" } };
-				}
+					if (!segment) {
+						return { status: 404, body: { code: "segment.not_found" } };
+					}
 
-				if (updateData.type) {
-					segment.type = updateData.type;
-				}
+					if (updateData.type) {
+						segment.type = updateData.type;
+					}
 
-				if (typeof updateData.startSeconds === "number" && updateData.startSeconds >= 0) {
-					segment.startSeconds = Math.round(updateData.startSeconds * 100) / 100;
-				}
+					if (typeof updateData.startSeconds === "number" && updateData.startSeconds >= 0) {
+						segment.startSeconds = Math.round(updateData.startSeconds * 100) / 100;
+					}
 
-				if (segment.type === "highlight") {
-					segment.endSeconds = segment.startSeconds;
-				} else if (typeof updateData.endSeconds === "number" && updateData.endSeconds > segment.startSeconds) {
-					segment.endSeconds = Math.round(updateData.endSeconds * 100) / 100;
-				}
+					if (segment.type === "highlight") {
+						segment.endSeconds = segment.startSeconds;
+					} else if (typeof updateData.endSeconds === "number" && updateData.endSeconds > segment.startSeconds) {
+						segment.endSeconds = Math.round(updateData.endSeconds * 100) / 100;
+					}
 
-				if (updateData.label !== undefined) {
-					segment.label = updateData.label.trim() || undefined;
-				}
+					if (updateData.label !== undefined) {
+						segment.label = updateData.label.trim() || undefined;
+					}
 
-				if (updateData.status) {
-					segment.status = updateData.status;
-				}
+					if (updateData.status) {
+						segment.status = updateData.status;
+					}
 
-				// Any administrator edit is a decision: community votes no longer change this segment.
-				segment.lockedByAdmin = true;
-				segment.updatedAt = new Date().toISOString();
-				await host.storage.set(storageKey, segments);
-				await syncApprovedMarkers(mediaFileId);
+					// Any administrator edit is a decision: community votes no longer change this segment.
+					segment.lockedByAdmin = true;
+					segment.updatedAt = new Date().toISOString();
+					await host.storage.set(storageKey, segments);
+					await syncApprovedMarkers(mediaFileId);
 
-				// Realtime carries identifiers and status only; the full record stays in the admin response.
-				host.realtime.broadcast("segment:updated", {
-					id: segment.id,
-					mediaFileId,
-					score: segment.score,
-					status: segment.status,
+					// Realtime carries identifiers and status only; the full record stays in the admin response.
+					host.realtime.broadcast("segment:updated", {
+						id: segment.id,
+						mediaFileId,
+						score: segment.score,
+						status: segment.status,
+					});
+
+					return { body: segment };
 				});
-
-				return { body: segment };
 			},
 		});
 
@@ -512,27 +514,29 @@ export default definePlugin(config, {
 					return { status: 400, body: { code: "segment.params_required" } };
 				}
 
-				const storageKey = `media_segments_${mediaFileId}`;
-				const stored = await host.storage.get(storageKey);
-				const segments = isSegmentSubmissionArray(stored) ? stored : [];
-				const index = segments.findIndex((s) => s.id === segmentId);
+				return await withMediaFileLock(mediaFileId, async () => {
+					const storageKey = `media_segments_${mediaFileId}`;
+					const stored = await host.storage.get(storageKey);
+					const segments = isSegmentSubmissionArray(stored) ? stored : [];
+					const index = segments.findIndex((s) => s.id === segmentId);
 
-				if (index === -1) {
-					return { status: 404, body: { code: "segment.not_found" } };
-				}
+					if (index === -1) {
+						return { status: 404, body: { code: "segment.not_found" } };
+					}
 
-				const segment = segments[index];
-				const wasApproved = segment?.status === "approved";
-				segments.splice(index, 1);
-				await host.storage.set(storageKey, segments);
+					const segment = segments[index];
+					const wasApproved = segment?.status === "approved";
+					segments.splice(index, 1);
+					await host.storage.set(storageKey, segments);
 
-				if (wasApproved) {
-					await syncApprovedMarkers(mediaFileId);
-				}
+					if (wasApproved) {
+						await syncApprovedMarkers(mediaFileId);
+					}
 
-				host.realtime.broadcast("segment:deleted", { id: segmentId, mediaFileId });
+					host.realtime.broadcast("segment:deleted", { id: segmentId, mediaFileId });
 
-				return { body: { success: true } };
+					return { body: { success: true } };
+				});
 			},
 		});
 	},

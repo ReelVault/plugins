@@ -1,4 +1,4 @@
-import type { PluginHost } from "@reelvault/sdk/plugin";
+import type { PluginHost, ProviderMediaType } from "@reelvault/sdk/plugin";
 import type { MediaRequestsConfig } from "../config";
 import type { CreateMediaRequestInput, MediaRequest, MediaRequestStatus, MediaRequestUser, RequestsSummary } from "../types";
 
@@ -39,7 +39,7 @@ export class RequestsManager {
 		userId?: string;
 		status?: MediaRequestStatus | "all";
 		statuses?: MediaRequestStatus[];
-		mediaType?: "movie" | "tv_show" | "all";
+		mediaType?: ProviderMediaType | "all";
 	}): Promise<MediaRequest[]> {
 		let all = await this.getAllRequests();
 

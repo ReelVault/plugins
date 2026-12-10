@@ -1,0 +1,436 @@
+/** Backend source checks: forbidden globals and host calls without a declared capability. */
+import { readdir, readFile, stat } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
+import { PLUGIN_OPERATION_CAPABILITIES } from "@reelvault/sdk/plugin";
+import type { AddDiagnostic } from "./common";
+
+const OPERATION_CAPABILITIES: Readonly<Record<string, string>> = PLUGIN_OPERATION_CAPABILITIES;
+
+const HOST_CAPABILITIES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+	media: {
+		get: "mediaRead",
+		getRevision: "mediaRead",
+		listEpisodeFilesBySeason: "mediaRead",
+		listAllMediaFiles: "mediaRead",
+		registerAnalyzer: "mediaAnalyzer",
+	},
+	mediaWrite: { move: "mediaWrite", rename: "mediaWrite", delete: "mediaWrite" },
+	metadata: { get: "metadataRead", findByExternalId: "metadataRead", findManyByExternalIds: "metadataRead" },
+	metadataWrite: { update: "metadataWrite", setUserRating: "metadataWrite", setTags: "metadataWrite", setWatched: "metadataWrite" },
+	artifacts: { list: "artifactsRead", write: "artifactsWrite", deleteByKind: "artifactsWrite" },
+	ffmpeg: { runAnalyse: "ffmpegRun", extractFrame: "ffmpegRun", extractSprite: "ffmpegRun" },
+	providers: {
+		register: "metadataProvider",
+		list: "providerAccess",
+		search: "providerAccess",
+		getDetails: "providerAccess",
+		getSeasonDetails: "providerAccess",
+		resolveDetails: "providerAccess",
+		discover: "providerAccess",
+		getGenres: "providerAccess",
+	},
+	subtitles: { register: "subtitleProvider" },
+	jobs: { register: "jobs", enqueue: "jobs", enqueueMany: "jobs" },
+	tasks: { register: "jobs" },
+	routes: { register: "httpRoute" },
+	storage: {
+		get: "storage",
+		set: "storage",
+		update: "storage",
+		delete: "storage",
+		putBlob: "storage",
+		getBlob: "storage",
+		deleteBlob: "storage",
+		list: "storage",
+	},
+	http: { fetch: "httpFetch" },
+	markers: { list: "markers", set: "markers", clear: "markers" },
+	events: { on: "eventHandler" },
+	hooks: { beforeArtifactCreate: "eventHandler", beforeMediaRecognition: "eventHandler", beforeMetadataSave: "eventHandler" },
+	operations: { before: "operation", after: "operation", around: "operation" },
+	access: { register: "accessPolicy" },
+	authProviders: { register: "authProvider" },
+	playback: { authorize: "playbackAuthorize", terminate: "playbackAuthorize" },
+	notifications: { create: "notification", createForAdmins: "notification" },
+	notificationChannels: { register: "notificationChannel" },
+	realtime: { broadcast: "eventHandler", sendToUser: "eventHandler", sendToProfile: "eventHandler", sendToSession: "eventHandler" },
+};
+
+/** Hard bounds: analysis of one plugin's sources must stay small and deterministic. */
+export const MAX_SOURCE_FILE_BYTES = 256 * 1024;
+export const MAX_SOURCE_FILES = 200;
+export const MAX_SOURCE_LINE_LENGTH = 20_000;
+/** Above the byte cap every character could be a token, so 300k is a safe hard ceiling. */
+const MAX_TOKENS_PER_FILE = 300_000;
+
+const CAPABILITY_FREE_NAMESPACES: ReadonlySet<string> = new Set(["logger", "config"]);
+const EXCLUDED_DIRS: ReadonlySet<string> = new Set(["node_modules", "dist", "build", "coverage", ".git", "vendor"]);
+const TOOLING_DIRS: ReadonlySet<string> = new Set(["scripts", "tests", "test", "__tests__", "spec"]);
+const ALLOW_PATTERN = /\/\/\s*check-plugin:\s*allow\s+\S/;
+const LINE_SPLIT_PATTERN = /\r?\n/;
+const TS_FILE_PATTERN = /\.(?:ts|tsx)$/;
+const MINIFIED_FILE_PATTERN = /\.min\.tsx?$/;
+const TEST_FILE_PATTERN = /\.(?:test|spec)\.tsx?$/;
+const IDENTIFIER_START_PATTERN = /[A-Za-z_$]/;
+const IDENTIFIER_PART_PATTERN = /[A-Za-z0-9_$]/;
+const WHITESPACE_PATTERN = /\s/;
+const MODULE_SUGGESTIONS: ReadonlyArray<readonly [string, string]> = [
+	["node:fs", "use host.storage instead"],
+	["node:child_process", "use host.ffmpeg instead"],
+	["node:net", "use host.http.fetch instead"],
+];
+
+interface Token {
+	readonly kind: "name" | "string" | "punct";
+	readonly text: string;
+	readonly value: string;
+	readonly line: number;
+}
+
+type TokenList = ReadonlyArray<Token | undefined>;
+
+interface HostCall {
+	readonly namespace: string;
+	readonly method: string;
+	readonly operationId: string | undefined;
+}
+
+export async function checkSources(pluginDir: string, capabilities: readonly string[], add: AddDiagnostic): Promise<void> {
+	const declared = new Set<string>(capabilities);
+	const files = (await sourceFiles(pluginDir, pluginDir)).filter((path) => isRuntimeSource(pluginDir, path)).toSorted();
+	let analyzed = 0;
+
+	for (const path of files) {
+		const file = relative(pluginDir, path).split(sep).join("/");
+		if (analyzed >= MAX_SOURCE_FILES) {
+			const skipped = files.length - analyzed;
+			add(
+				"plugin.json",
+				1,
+				"warning",
+				"SOURCE_FILE_LIMIT",
+				`source analysis is limited to ${MAX_SOURCE_FILES} files; skipped ${skipped} ${skipped === 1 ? "file" : "files"}`,
+			);
+			break;
+		}
+
+		const info = await stat(path).catch(() => null);
+		if (info === null || !info.isFile()) continue;
+		if (info.size > MAX_SOURCE_FILE_BYTES) {
+			add(
+				file,
+				1,
+				"warning",
+				"SOURCE_FILE_TOO_LARGE",
+				`source file is ${info.size} bytes; skip analysis above ${MAX_SOURCE_FILE_BYTES} bytes`,
+			);
+			continue;
+		}
+
+		const text = await readFile(path, "utf8");
+		analyzed += 1;
+		checkSource(text, file, declared, add);
+	}
+}
+
+/**
+ * TypeScript 7 no longer exports the classic `createSourceFile` from the Bun
+ * runtime, so this walks the TypeScript scanner's token stream and reconstructs
+ * just the call/module shapes the checker needs. String literals and comments
+ * are already excluded by the scanner.
+ */
+export function checkSource(text: string, file: string, declared: ReadonlySet<string>, add: AddDiagnostic): void {
+	const lines = text.split(LINE_SPLIT_PATTERN);
+	if (lines.some((line) => line.length > MAX_SOURCE_LINE_LENGTH)) {
+		add(
+			file,
+			1,
+			"warning",
+			"SOURCE_FILE_MINIFIED",
+			`source file has a line longer than ${MAX_SOURCE_LINE_LENGTH} characters and was skipped`,
+		);
+		return;
+	}
+
+	const parsed = parseTokens(text);
+	if (parsed.truncated) {
+		add(file, 1, "warning", "SOURCE_TOKENS_LIMIT", `source file exceeded ${MAX_TOKENS_PER_FILE} tokens and was skipped`);
+		return;
+	}
+	const tokens = parsed.tokens;
+	for (let index = 0; index < tokens.length; index += 1) {
+		const token = tokens[index];
+		if (token === undefined || ALLOW_PATTERN.test(lines[token.line - 1] ?? "")) continue;
+
+		const forbidden = forbiddenMessage(tokens, index);
+		if (forbidden !== undefined) {
+			add(file, token.line, "error", "FORBIDDEN_API", forbidden);
+			continue;
+		}
+
+		const call = hostCall(tokens, index);
+		if (call !== undefined) checkHostCall(call, declared, file, token.line, add);
+	}
+}
+
+interface TokenResult {
+	readonly tokens: Array<Token | undefined>;
+	readonly truncated: boolean;
+}
+
+/**
+ * Small lexical scanner: identifiers, punctuation and string literals, with
+ * comments skipped. Unlike the TypeScript 7 scanner it always advances, so a
+ * `#` inside a template literal cannot trap it in a zero-width token loop.
+ */
+function parseTokens(text: string): TokenResult {
+	const state: LexState = { tokens: [], index: 0, line: 1, truncated: false };
+	while (state.index < text.length && !state.truncated) {
+		if (skipTrivia(text, state)) continue;
+		if (consumeIdentifier(text, state)) continue;
+		if (consumeString(text, state)) continue;
+
+		const char = text[state.index] ?? "";
+		const tokenLine = state.line;
+		state.index += 1;
+		emitToken(state, "punct", char, char, tokenLine);
+	}
+
+	return { tokens: state.tokens, truncated: state.truncated };
+}
+
+interface LexState {
+	readonly tokens: Array<Token | undefined>;
+	index: number;
+	line: number;
+	truncated: boolean;
+}
+
+function emitToken(state: LexState, kind: Token["kind"], raw: string, value: string, line: number): void {
+	if (state.tokens.length >= MAX_TOKENS_PER_FILE) {
+		state.tokens.length = 0;
+		state.truncated = true;
+		return;
+	}
+	state.tokens.push({ kind, text: raw, value, line });
+}
+
+function skipTrivia(text: string, state: LexState): boolean {
+	const char = text[state.index] ?? "";
+	if (char === "\n") {
+		state.line += 1;
+		state.index += 1;
+		return true;
+	}
+	if (WHITESPACE_PATTERN.test(char)) {
+		state.index += 1;
+		return true;
+	}
+	if (char === "/" && text[state.index + 1] === "/") {
+		while (state.index < text.length && text[state.index] !== "\n") state.index += 1;
+		return true;
+	}
+	if (char === "/" && text[state.index + 1] === "*") {
+		state.index += 2;
+		while (state.index < text.length && !(text[state.index] === "*" && text[state.index + 1] === "/")) {
+			if (text[state.index] === "\n") state.line += 1;
+			state.index += 1;
+		}
+		state.index = Math.min(text.length, state.index + 2);
+		return true;
+	}
+
+	return false;
+}
+
+function consumeIdentifier(text: string, state: LexState): boolean {
+	const start = state.index;
+	if (!IDENTIFIER_START_PATTERN.test(text[start] ?? "")) return false;
+	while (state.index < text.length && IDENTIFIER_PART_PATTERN.test(text[state.index] ?? "")) state.index += 1;
+	const raw = text.slice(start, state.index);
+	emitToken(state, "name", raw, raw, state.line);
+
+	return true;
+}
+
+function consumeString(text: string, state: LexState): boolean {
+	const quote = text[state.index] ?? "";
+	if (quote !== '"' && quote !== "'" && quote !== "`") return false;
+	const start = state.index;
+	const tokenLine = state.line;
+	state.index += 1;
+	let value = "";
+	while (state.index < text.length) {
+		const current = text[state.index] ?? "";
+		if (current === quote) {
+			state.index += 1;
+			break;
+		}
+		if (current === "\\") {
+			value += decodeEscape(text[state.index + 1] ?? "");
+			state.index += 2;
+			continue;
+		}
+		if (current === "\n") state.line += 1;
+		value += current;
+		state.index += 1;
+	}
+	emitToken(state, "string", text.slice(start, state.index), value, tokenLine);
+
+	return true;
+}
+
+function decodeEscape(character: string): string {
+	if (character === "n") return "\n";
+	if (character === "r") return "\r";
+	if (character === "t") return "\t";
+
+	return character;
+}
+
+function isName(token: Token | undefined, name: string): boolean {
+	return token?.kind === "name" && token.text === name;
+}
+
+function isPunctuation(token: Token | undefined, punctuation: string): boolean {
+	return token?.kind === "punct" && token.text === punctuation;
+}
+
+function forbiddenMessage(tokens: TokenList, index: number): string | undefined {
+	const token = tokens[index];
+	if (token === undefined) return undefined;
+	const previous = tokens[index - 1];
+	const next = tokens[index + 1];
+	const isCall = isPunctuation(next, "(");
+	const isBare = !(isPunctuation(previous, ".") || isPunctuation(previous, "?"));
+
+	if (isName(token, "fetch") && isCall && isBare) return "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)";
+	if (isName(token, "eval") && isCall && isBare) return "eval( is not allowed; use declarative schema nodes";
+	if (isName(token, "new") && isName(tokens[index + 1], "Function") && isPunctuation(tokens[index + 2], "("))
+		return "new Function( is not allowed; use declarative schema nodes";
+	if (isName(token, "Bun") && isBare && isName(tokens[index + 2], "spawn"))
+		return "Bun.spawn is not allowed; use host.ffmpeg (declare ffmpegRun) or host.http.fetch (declare httpFetch)";
+	if (isName(token, "Bun") && isBare && isName(tokens[index + 2], "connect"))
+		return "Bun.connect is not allowed; use host.http.fetch (declare httpFetch)";
+	if (isName(token, "process") && isBare && isName(tokens[index + 2], "env")) return "process.env is not allowed; use host.config";
+
+	if (token.kind === "string") {
+		if (!isModuleSpecifier(tokens, index)) return undefined;
+		for (const [moduleName, suggestion] of MODULE_SUGGESTIONS) {
+			if (token.value === moduleName || token.value.startsWith(`${moduleName}/`))
+				return `${moduleName} imports are not allowed; ${suggestion}`;
+		}
+	}
+
+	return undefined;
+}
+
+function isModuleSpecifier(tokens: TokenList, index: number): boolean {
+	const previous = tokens[index - 1];
+	if (isName(previous, "from") || isName(previous, "import")) return true;
+	if (!isPunctuation(previous, "(")) return false;
+
+	return isName(tokens[index - 2], "import") || isName(tokens[index - 2], "require");
+}
+
+function hostCall(tokens: TokenList, index: number): HostCall | undefined {
+	if (!(isName(tokens[index], "host") && isPunctuation(tokens[index + 1], "."))) return undefined;
+	if (!(isPunctuation(tokens[index + 3], ".") && isPunctuation(tokens[index + 5], "("))) return undefined;
+	const namespace = tokens[index + 2];
+	const method = tokens[index + 4];
+	if (namespace?.kind !== "name" || method?.kind !== "name") return undefined;
+
+	const firstArgument = tokens[index + 6];
+	const operationId = namespace.text === "operations" && firstArgument?.kind === "string" ? firstArgument.value : undefined;
+
+	return { namespace: namespace.text, method: method.text, operationId };
+}
+
+function isMockOrUiHost(file: string): boolean {
+	return file.endsWith(".test.ts") || file === "ui" || file.startsWith("ui/");
+}
+
+function knownHostMethod(namespace: string, method: string): boolean {
+	if (!Object.hasOwn(HOST_CAPABILITIES, namespace)) return false;
+
+	return Object.hasOwn(HOST_CAPABILITIES[namespace], method);
+}
+
+function checkHostCall(call: HostCall, declared: ReadonlySet<string>, file: string, line: number, add: AddDiagnostic): void {
+	if (CAPABILITY_FREE_NAMESPACES.has(call.namespace)) return;
+
+	const name = `host.${call.namespace}.${call.method}`;
+	if (!knownHostMethod(call.namespace, call.method)) {
+		// UI code and tests use their own `host` objects; unknown methods there
+		// are not missing backend capabilities. Known methods are still checked.
+		if (!isMockOrUiHost(file))
+			add(file, line, "warning", "HOST_METHOD_UNKNOWN", `unknown host method '${name}'; update the checker if this is a supported API`);
+		return;
+	}
+	const mapped = HOST_CAPABILITIES[call.namespace][call.method];
+
+	let capability = mapped;
+	if (mapped === "operation") {
+		const id = call.operationId;
+		const operationCapability = id === undefined ? undefined : OPERATION_CAPABILITIES[id];
+		if (operationCapability === undefined) {
+			if (!isMockOrUiHost(file))
+				add(
+					file,
+					line,
+					"warning",
+					"HOST_METHOD_UNKNOWN",
+					`unknown operation '${id ?? "undefined"}' for ${name}; update the checker if this is a supported operation`,
+				);
+			return;
+		}
+		capability = operationCapability;
+	}
+	if (declared.has(capability)) return;
+
+	add(
+		file,
+		line,
+		"error",
+		"HOST_CAPABILITY_UNDECLARED",
+		`${name} requires capability '${capability}' which is not declared in plugin.json`,
+	);
+}
+
+export async function sourceFiles(directory: string, root: string): Promise<string[]> {
+	const files: string[] = [];
+	const entries = await readdir(directory, { withFileTypes: true });
+	for (const entry of entries) {
+		const path = join(directory, entry.name);
+		const relativePath = relative(root, path).split(sep).join("/");
+		if (isExcludedPath(relativePath)) continue;
+		if (entry.isDirectory()) {
+			files.push(...(await sourceFiles(path, root)));
+			continue;
+		}
+		if (entry.isFile() && isSourceFile(entry.name)) files.push(path);
+	}
+
+	return files;
+}
+
+/** Excludes build output, dependencies and vendored code anywhere in the plugin tree. */
+function isExcludedPath(relativePath: string): boolean {
+	return relativePath.split("/").some((segment) => EXCLUDED_DIRS.has(segment.toLowerCase()));
+}
+
+/**
+ * Tooling and tests legitimately use fs/spawn; only runtime plugin code must
+ * go through host APIs. `index.ts`, `config.ts`, `src/**` and `ui/**` remain in scope.
+ */
+export function isRuntimeSource(pluginDir: string, path: string): boolean {
+	const parts = relative(pluginDir, path).split(sep).join("/").split("/");
+	const directories = parts.slice(0, -1);
+	if (directories.some((segment) => TOOLING_DIRS.has(segment.toLowerCase()))) return false;
+
+	return !TEST_FILE_PATTERN.test(parts[parts.length - 1] ?? "");
+}
+
+function isSourceFile(name: string): boolean {
+	return TS_FILE_PATTERN.test(name) && !name.endsWith(".d.ts") && !MINIFIED_FILE_PATTERN.test(name);
+}

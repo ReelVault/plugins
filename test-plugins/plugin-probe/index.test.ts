@@ -1,0 +1,154 @@
+import { describe, expect, spyOn, test } from "bun:test";
+import type { PluginHttpRequest, PluginHttpRoute, ReelVaultPlugin } from "@reelvault/sdk/plugin";
+import { createPluginTestHost } from "@reelvault/sdk/testing";
+import plugin, { nextProbeState } from "./index";
+
+type ProbeHost = ReturnType<typeof createPluginTestHost>;
+
+const TEST_USER = { id: "user-1", role: "user", profileId: "profile-1" } as const;
+
+function request(body: unknown): PluginHttpRequest {
+	return { params: {}, query: {}, body, user: TEST_USER };
+}
+
+function findRoute(host: ProbeHost, method: string, path: string): PluginHttpRoute {
+	const found = host.registeredRoutes.find((route) => route.method === method && route.path === path);
+	if (!found) throw new Error(`Missing route ${method} ${path}`);
+
+	return found;
+}
+
+async function setupProbe(): Promise<ProbeHost> {
+	const host = createPluginTestHost({ verbose: true, label: "probe-label" });
+	const probe: ReelVaultPlugin = plugin;
+	await probe.setup(host);
+
+	return host;
+}
+
+describe("Plugin Probe", () => {
+	test("registers every probe extension and the documented routes", async () => {
+		const host = await setupProbe();
+
+		expect(host.registeredProviders.map((provider) => provider.id)).toEqual(["plugin-probe.metadata"]);
+		expect(host.registeredSubtitleProviders.map((provider) => provider.id)).toEqual(["plugin-probe.subtitles"]);
+		expect(host.registeredMediaAnalyzers.map((analyzer) => analyzer.id)).toEqual(["plugin-probe.analyzer"]);
+		expect(host.registeredJobs.map((job) => job.name)).toEqual(["plugin-probe.job"]);
+		expect(host.registeredAccessPolicies.map((policy) => policy.id)).toEqual(["plugin-probe.access"]);
+		expect(host.registeredChannels.map((channel) => channel.id)).toEqual(["plugin-probe.channel"]);
+		expect(host.registeredRoutes.map((route) => `${route.method} ${route.path}`)).toEqual([
+			"GET /status",
+			"POST /echo",
+			"GET /storage",
+			"POST /storage",
+			"POST /notify",
+			"POST /markers",
+			"POST /realtime",
+			"POST /job",
+		]);
+	});
+
+	test("provider fixtures return deterministic offline results", async () => {
+		const host = await setupProbe();
+		const metadata = host.registeredProviders[0];
+		const subtitles = host.registeredSubtitleProviders[0];
+		const analyzer = host.registeredMediaAnalyzers[0];
+
+		expect(await metadata?.search("movie", "anything")).toEqual([
+			{ externalId: "plugin-probe:movie:anything", title: "Plugin Probe Title", releaseDate: "1970-01-01" },
+		]);
+		const media = { id: "mf-1", metadataId: "md-1", fileName: "movie.mkv", available: true };
+		expect(await analyzer?.analyze({ media, logger: host.logger })).toEqual({ source: "plugin-probe" });
+		const download = await subtitles?.download("plugin-probe-srt-en");
+		expect(download?.format).toBe("srt");
+		const srt = download?.content instanceof Uint8Array ? new TextDecoder().decode(download.content) : await download?.content.text();
+		expect(srt).toContain("00:00:00,000 --> 00:00:02,000");
+	});
+
+	test("subscribes to all current plugin events and logs an emitted payload without failing", async () => {
+		const host = createPluginTestHost({ verbose: true, label: "probe-label" });
+		const on = spyOn(host.events, "on");
+		const debug = spyOn(host.logger, "debug");
+		const error = spyOn(host.logger, "error");
+		const probe: ReelVaultPlugin = plugin;
+		await probe.setup(host);
+
+		expect(on.mock.calls.map(([event]) => event)).toEqual([
+			"plugin.enabled",
+			"plugin.disabled",
+			"library.scan.started",
+			"library.scan.completed",
+			"media.file.discovered",
+			"media.file.ready",
+			"media.file.unavailable",
+			"metadata.search.requested",
+			"metadata.saved",
+			"metadata.refreshed",
+			"artifact.created",
+			"notification.created",
+			"playback.session.started",
+			"playback.session.ended",
+			"playback.lifecycle.started",
+			"playback.lifecycle.progress",
+			"playback.lifecycle.stopped",
+			"playback.progress.updated",
+			"playback.paused",
+			"playback.resumed",
+			"playback.completed",
+			"media.file.identified",
+			"media.file.technical-data-updated",
+			"media.markers.updated",
+		]);
+
+		await host.emit("media.file.ready", { libraryId: "lib-1", mediaFileId: "mf-1", metadataId: "md-1" });
+		expect(debug).toHaveBeenCalledWith(
+			"Plugin Probe event",
+			expect.objectContaining({ event: "media.file.ready", payload: expect.objectContaining({ mediaFileId: "mf-1" }) }),
+		);
+		expect(error).not.toHaveBeenCalled();
+	});
+
+	test("the storage helper increments from a literal state", () => {
+		expect(nextProbeState(undefined, "probe", "2026-01-01T00:00:00.000Z")).toEqual({
+			count: 1,
+			label: "probe",
+			updatedAt: "2026-01-01T00:00:00.000Z",
+		});
+		expect(nextProbeState({ count: 4, label: "old", updatedAt: "before" }, "new", "2026-01-02T00:00:00.000Z")).toEqual({
+			count: 5,
+			label: "new",
+			updatedAt: "2026-01-02T00:00:00.000Z",
+		});
+	});
+
+	test("storage routes persist a counter through the validated helper", async () => {
+		const host = await setupProbe();
+		const write = findRoute(host, "POST", "/storage");
+		const read = findRoute(host, "GET", "/storage");
+
+		const written = await write.handler(request({ label: "stored" }));
+		expect(written.body).toMatchObject({ count: 1, label: "stored" });
+		expect(await read.handler(request(undefined))).toEqual(written);
+	});
+
+	test("job and notification routes produce observable host records", async () => {
+		const host = await setupProbe();
+		const job = findRoute(host, "POST", "/job");
+		const notify = findRoute(host, "POST", "/notify");
+
+		await job.handler(request({ message: "hi" }));
+		await notify.handler(request({ message: "probe message" }));
+
+		expect(host.enqueuedJobs).toEqual([{ name: "plugin-probe.job", data: { message: "hi" }, options: { dedupeKey: "plugin-probe.job" } }]);
+		expect(host.createdNotifications).toEqual([
+			{
+				userId: "user-1",
+				profileId: "profile-1",
+				type: "plugin-probe.test",
+				title: "Plugin Probe notification",
+				message: "probe message",
+				data: { source: "plugin-probe" },
+			},
+		]);
+	});
+});

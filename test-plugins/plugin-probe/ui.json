@@ -1,0 +1,44 @@
+{
+	"name": "Plugin Probe",
+	"version": "1.0.0",
+	"defaultLocale": "en",
+	"pages": [
+		{
+			"id": "probe",
+			"path": "probe",
+			"name": "Plugin Probe",
+			"icon": "Activity",
+			"nav": "user",
+			"priority": 100,
+			"schema": {
+				"data": {
+					"status": { "path": "/status" }
+				},
+				"body": [
+					{ "type": "heading", "text": "Plugin Probe", "level": 2 },
+					{ "type": "text", "text": "Development-only fixture. No secrets, no network calls, no library writes.", "variant": "muted" },
+					{
+						"type": "card",
+						"title": "Status",
+						"description": "The summary returned by GET /status.",
+						"children": [
+							{ "type": "text", "text": "Label: {{data.status.label}}" },
+							{ "type": "text", "text": "Verbose: {{data.status.verbose}}" },
+							{ "type": "code", "text": "{{data.status}}" }
+						]
+					},
+					{
+						"type": "button",
+						"label": "Call /status",
+						"icon": "RefreshCw",
+						"variant": "outline",
+						"action": { "type": "refresh", "sources": ["status"] }
+					}
+				]
+			}
+		}
+	],
+	"slots": {
+		"dashboard-section": []
+	}
+}
