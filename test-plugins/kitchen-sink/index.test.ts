@@ -8,6 +8,7 @@ import type {
 	PluginOperationOutput,
 	ReelVaultPlugin,
 } from "@reelvault/sdk/plugin";
+import { PLUGIN_EVENT_NAMES } from "@reelvault/sdk/plugin";
 import { createPluginTestHost, type PluginTestHost, readRouteStream } from "@reelvault/sdk/testing";
 import plugin, { DECLARED_CAPABILITIES } from "./index";
 
@@ -109,7 +110,7 @@ describe("Kitchen Sink", () => {
 		expect(status.body).toMatchObject({
 			label: "kitchen-sink-label",
 			verbose: true,
-			events: 24,
+			events: PLUGIN_EVENT_NAMES.length,
 			service: "org.reelvault.test.kitchen-sink.probe",
 			webhookVerification: "skipped",
 			playback: true,
@@ -428,33 +429,8 @@ describe("Kitchen Sink", () => {
 		const error = spyOn(testHost.logger, "error");
 		await configuredPlugin.setup(testHost);
 
-		expect(on.mock.calls.map(([event]) => event)).toEqual([
-			"plugin.enabled",
-			"plugin.disabled",
-			"library.scan.started",
-			"library.scan.completed",
-			"media.file.discovered",
-			"media.file.ready",
-			"media.file.unavailable",
-			"metadata.search.requested",
-			"metadata.saved",
-			"metadata.refreshed",
-			"artifact.created",
-			"notification.created",
-			"playback.session.started",
-			"playback.session.ended",
-			"playback.lifecycle.started",
-			"playback.lifecycle.progress",
-			"playback.lifecycle.stopped",
-			"playback.progress.updated",
-			"playback.paused",
-			"playback.resumed",
-			"playback.completed",
-			"media.file.identified",
-			"media.file.technical-data-updated",
-			"media.markers.updated",
-			"media.file.ready",
-		]);
+		// Every SDK event once, then the dedicated media.file.ready handler.
+		expect(on.mock.calls.map(([event]) => event)).toEqual([...PLUGIN_EVENT_NAMES, "media.file.ready"]);
 
 		await testHost.emit("media.file.ready", { libraryId: "lib-1", mediaFileId: "mf-1", metadataId: "md-1" });
 		expect(debug).toHaveBeenCalledWith(
