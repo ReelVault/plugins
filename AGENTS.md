@@ -1,0 +1,79 @@
+# ReelVault Plugins (catalog repo)
+
+Official plugins live in `plugins/<id>/` (each: own `plugin.json`, `package.json`,
+`index.ts`, optional `ui/` + `ui.json`). This repo also holds the catalog builder
+and the author-facing plugin checker in `scripts/`. Load the
+`karpathy-guidelines` skill before starting; if unavailable, ask.
+
+## Commands (run from this repo root)
+
+```sh
+bun install
+bun run check-plugin [--dir plugins/<id>] [--strict-tests]   # manifest/sources/UI diagnostics for one plugin
+bun run build-catalog   # zip every plugin + write dist/reelvault-catalog.json (WRITE-heavy; Tier 3 only)
+bun run test            # bun test scripts/  (catalog/checker tests; accepts a file: bun test scripts/<file>.test.ts)
+bun run lint            # biome check . && oxlint --type-aware (read-only)
+bun run lint:fix        # biome check --write . (scope it: bunx biome check --write <files>)
+bun run check-types     # tsc for this repo AND every plugins/*/tsconfig.json (+ ui) — whole-repo by design
+bun run deadcode        # knip
+bunx oxlint --type-aware <files>   # scoped oxlint
+```
+
+## Verification — proportional to the diff
+
+Classify **your** changes (`git status --porcelain`); unrelated WIP is not yours.
+
+| Tier | Diff | Run |
+| --- | --- | --- |
+| 0 Docs only | a plugin `README.md`/`changelog.md`, this guide, comments | Nothing. No check-plugin/test/types/build-catalog. Verify any link/path/command name you touched exists. |
+| 1 Isolated | one plugin's source + its test, or one `scripts/*.test.ts` subject | that plugin's tests (`bun test <file>` — co-located `*.test.ts` under `plugins/<id>/src/`, or the owning `scripts/<subject>.test.ts`; find with `rg -l <subject> scripts plugins`) + `bun run check-plugin --dir plugins/<id>` + scoped biome/oxlint on changed files |
+| 2 Behavior | a plugin operation (route/event/job/UI) or a shared checker/catalog script | Tier 1 + `bun run check-types` if types or shared scripts changed + `bun run test` (scripts suite) if `scripts/` (non-e2e) changed |
+| 3 Release/shared | version bump, `plugin.json`/`ui.json` surface, deps/lockfile, `build-catalog`, checker rules, SDK bump | Tier 2 + `bun run build-catalog` + full `bun run test` + `bun run lint` + `bun run deadcode`. e2e (`scripts/e2e/`) only when the task names it — it needs a running stack. |
+
+Rules:
+
+- During development run the narrowest check that can fail; widen once at the
+  end. An edit invalidates earlier results for its scope only.
+- Format/fix scoped to changed files; never whole-repo `--write` on a dirty tree.
+- **`build-catalog` never rebuilds an already-packaged version** — servers verify
+  the zip checksum. A source change without a version bump in that plugin's
+  `plugin.json` (and `package.json` where it mirrors it) will not ship. Bump +
+  rebuild is Tier 3, and is a release action: do it only when the task is the
+  release, otherwise report the bump as due.
+- Never hand-edit `dist/`, any plugin's `dist/`, or generated catalog JSON.
+- Pre-existing failure: prove it (failing files outside your diff; scoped checks
+  green), report, don't fix drive-by, don't silence.
+- Report tier + commands actually run + outcome. "Tier 0 — nothing run, by
+  design" is complete.
+
+## Plugin rules (each `plugins/<id>/`)
+
+Same contract as `plugin-template/AGENTS.md` (manifest ↔ `contributes` sync,
+narrowest capability + permission reason, host-only APIs):
+
+- Outbound HTTP via `host.http.fetch` (never global `fetch`); config via
+  `defineConfig`/`field` + `host.config` (never `process.env`); plugin data via
+  `host.storage` (never `node:fs`).
+- Every changed operation gets/updates the test that observes its behavior.
+  "Docs only" never needs a new test.
+- No `any`, no suppression comments, no skipped tests, no config weakening. A
+  rule that seems wrong → stop and ask.
+- `catalog.json` `sidecar` metadata (category, homepage, changelog, iconUrl) is
+  hand-maintained per plugin; `dist/reelvault-catalog.json` is generated from it
+  by `build-catalog` — edit the sidecar, regenerate the catalog.
+
+## Scripts (`scripts/`)
+
+- `check-plugin.ts` — author-facing checker (manifest, sources, UI); `--strict-tests`
+  promotes test-presence warnings. Its library is `scripts/lib/check-plugin/`.
+- `build-catalog.ts` — bundles each plugin (`@reelvault/sdk/*` stays external),
+  builds `ui/`, compiles `ui/schema*.ts`, patches `plugin.json` in the zip, hashes.
+- `check-compat.1.4.0.ts` — compatibility audit for a target server version.
+- Tests: one `scripts/<subject>.test.ts` per subject (catalog history, checker,
+  managers, storage). e2e scripts are numbered scenarios against a live stack.
+
+## Cross-repo
+
+Consumes `@reelvault/sdk` as a devDependency per plugin. An SDK contract change
+lands in `../sdk/` first, is published by a human, then bumped here per plugin.
+Never copy a sibling repo's `dist/` in by hand.
