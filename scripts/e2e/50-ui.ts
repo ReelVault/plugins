@@ -55,14 +55,14 @@ async function loginPage(browser: Browser, email: string, password: string, prof
 	const api = new Api();
 	const sessionCookie = await api.login(email, password, BASE_URL);
 	const authed = api.withCookie(sessionCookie);
-	let switched = await authed.post<{ retryAfterSeconds?: number }>("/v1/profiles/switch", {
+	let switched = await authed.patch<{ retryAfterSeconds?: number }>("/v1/me/sessions/current", {
 		body: { profileId },
 		headers: { origin: BASE_URL },
 	});
 	if (switched.status === 429) {
 		const wait = (switched.body.retryAfterSeconds ?? 30) + 2;
 		await Bun.sleep(wait * 1_000);
-		switched = await authed.post("/v1/profiles/switch", { body: { profileId }, headers: { origin: BASE_URL } });
+		switched = await authed.patch("/v1/me/sessions/current", { body: { profileId }, headers: { origin: BASE_URL } });
 	}
 	suite.expect(switched.status === 200, `profile switch -> ${switched.status} ${JSON.stringify(switched.body)}`);
 	const rawCookies = [sessionCookie, ...extractSetCookies(switched.headers)];

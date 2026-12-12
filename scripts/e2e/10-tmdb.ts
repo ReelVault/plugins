@@ -32,7 +32,7 @@ async function main(): Promise<void> {
 	});
 
 	await suite.case("search movie by title returns Sintel", async (s) => {
-		const response = await admin.post<SearchGroup[]>("/v1/providers/search", { body: { type: "movie", title: "Sintel" } });
+		const response = await admin.get<SearchGroup[]>("/v1/lookup/metadata", { query: { type: "movie", q: "Sintel" } });
 		s.expect(response.status === 200, `search -> ${response.status} ${JSON.stringify(response.body)}`);
 		const hit = response.body
 			.find((group) => group.providerId === "tmdb")
@@ -41,14 +41,14 @@ async function main(): Promise<void> {
 	});
 
 	await suite.case("search movie by title+year is scoped", async (s) => {
-		const response = await admin.post<SearchGroup[]>("/v1/providers/search", { body: { type: "movie", title: "Sintel", year: 2010 } });
+		const response = await admin.get<SearchGroup[]>("/v1/lookup/metadata", { query: { type: "movie", q: "Sintel", year: 2010 } });
 		s.expect(response.status === 200, `search -> ${response.status}`);
 		const results = response.body.find((group) => group.providerId === "tmdb")?.results ?? [];
 		s.expect(results.length > 0, "no results for Sintel 2010");
 	});
 
 	await suite.case("search tv_show returns Friends", async (s) => {
-		const response = await admin.post<SearchGroup[]>("/v1/providers/search", { body: { type: "tv_show", title: "Friends" } });
+		const response = await admin.get<SearchGroup[]>("/v1/lookup/metadata", { query: { type: "tv_show", q: "Friends" } });
 		s.expect(response.status === 200, `search -> ${response.status}`);
 		const hit = response.body
 			.find((group) => group.providerId === "tmdb")
@@ -57,8 +57,8 @@ async function main(): Promise<void> {
 	});
 
 	await suite.case("identify by providerId+externalId resolves details", async (s) => {
-		const details = await admin.post<SearchGroup[]>("/v1/providers/search", {
-			body: { type: "movie", providerId: "tmdb", externalId: "45745" },
+		const details = await admin.get<SearchGroup[]>("/v1/lookup/metadata", {
+			query: { type: "movie", providerId: "tmdb", externalId: "45745" },
 		});
 		s.expect(details.status === 200, `identify -> ${details.status} ${JSON.stringify(details.body)}`);
 		const hit = details.body.find((group) => group.providerId === "tmdb")?.results.find((item) => item.externalId === "45745");
@@ -66,12 +66,12 @@ async function main(): Promise<void> {
 	});
 
 	await suite.case("providerId without externalId is rejected with clear contract", async (s) => {
-		const response = await admin.post<object>("/v1/providers/search", { body: { type: "movie", title: "Sintel", providerId: "tmdb" } });
+		const response = await admin.get<object>("/v1/lookup/metadata", { query: { type: "movie", q: "Sintel", providerId: "tmdb" } });
 		s.expect(response.status === 400, `expected 400 (both providerId+externalId required), got ${response.status}`);
 	});
 
 	await suite.case("invalid search body is rejected with 422", async (s) => {
-		const response = await admin.post<object>("/v1/providers/search", { body: { type: "movie", year: 10 } });
+		const response = await admin.get<object>("/v1/lookup/metadata", { query: { type: "movie", year: 10 } });
 		s.expect(response.status === 422 || response.status === 400, `expected 4xx, got ${response.status}`);
 	});
 
@@ -83,7 +83,7 @@ async function main(): Promise<void> {
 		});
 		s.expect(broken.status === 200, `PUT broken key -> ${broken.status}`);
 		await Bun.sleep(500);
-		const response = await admin.post<unknown>("/v1/providers/search", { body: { type: "movie", title: "Sintel" } });
+		const response = await admin.get<unknown>("/v1/lookup/metadata", { query: { type: "movie", q: "Sintel" } });
 		s.expect(response.status !== 500, `search with broken key crashed: ${response.status} ${JSON.stringify(response.body)}`);
 		const plugins = await admin.get<Array<{ id: string; state: string }>>("/v1/admin/plugins", { cookie: state.adminCookie });
 		const tmdb = plugins.body.find((plugin) => plugin.id === "org.reelvault.tmdb");
@@ -94,7 +94,7 @@ async function main(): Promise<void> {
 		});
 		s.expect(restored.status === 200, `restore key -> ${restored.status}`);
 		await Bun.sleep(500);
-		const after = await admin.post<SearchGroup[]>("/v1/providers/search", { body: { type: "movie", title: "Sintel" } });
+		const after = await admin.get<SearchGroup[]>("/v1/lookup/metadata", { query: { type: "movie", q: "Sintel" } });
 		s.expect((after.body.find((group) => group.providerId === "tmdb")?.results ?? []).length > 0, "search broken after key restore");
 	});
 

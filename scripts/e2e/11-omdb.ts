@@ -29,8 +29,8 @@ async function main(): Promise<void> {
 	await suite.case(
 		"search movie via omdb returns Inception with tt-id",
 		async (s) => {
-			const response = await admin.post<SearchGroup[]>("/v1/providers/search", {
-				body: { type: "movie", title: "Inception", providerId: "imdb", externalId: "tt1375666" },
+			const response = await admin.get<SearchGroup[]>("/v1/lookup/metadata", {
+				query: { type: "movie", q: "Inception", providerId: "imdb", externalId: "tt1375666" },
 			});
 			s.expect(response.status === 200, `identify -> ${response.status} ${JSON.stringify(response.body)}`);
 			const hit = response.body.find((group) => group.providerId === "imdb")?.results.find((item) => item.externalId === "tt1375666");
@@ -43,7 +43,7 @@ async function main(): Promise<void> {
 	await suite.case(
 		"title search via omdb returns tt-ids",
 		async (s) => {
-			const response = await admin.post<SearchGroup[]>("/v1/providers/search", { body: { type: "movie", title: "Inception" } });
+			const response = await admin.get<SearchGroup[]>("/v1/lookup/metadata", { query: { type: "movie", q: "Inception" } });
 			s.expect(response.status === 200, `search -> ${response.status}`);
 			const group = response.body.find((entry) => entry.providerId === "imdb");
 			s.expect(Boolean(group), "no imdb group in aggregated search");
@@ -57,7 +57,7 @@ async function main(): Promise<void> {
 	await suite.case(
 		"search tv_show via omdb returns Breaking Bad",
 		async (s) => {
-			const response = await admin.post<SearchGroup[]>("/v1/providers/search", { body: { type: "tv_show", title: "Breaking Bad" } });
+			const response = await admin.get<SearchGroup[]>("/v1/lookup/metadata", { query: { type: "tv_show", q: "Breaking Bad" } });
 			s.expect(response.status === 200, `search -> ${response.status}`);
 			const hit = response.body
 				.find((group) => group.providerId === "imdb")
@@ -71,8 +71,8 @@ async function main(): Promise<void> {
 	await suite.case(
 		"unknown external id degrades without crash",
 		async (s) => {
-			const response = await admin.post<SearchGroup[]>("/v1/providers/search", {
-				body: { type: "movie", providerId: "imdb", externalId: "tt0000000" },
+			const response = await admin.get<SearchGroup[]>("/v1/lookup/metadata", {
+				query: { type: "movie", providerId: "imdb", externalId: "tt0000000" },
 			});
 			s.expect(response.status === 200 || response.status === 404 || response.status === 400, `unexpected status ${response.status}`);
 			const plugins = await admin.get<Array<{ id: string; state: string }>>("/v1/admin/plugins", { cookie: state.adminCookie });
