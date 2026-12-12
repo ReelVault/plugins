@@ -24,7 +24,7 @@ async function main(): Promise<void> {
 	const state = ensure(readState(), "run 00-bootstrap first");
 	const admin = new Api().withCookie(state.adminCookie);
 	const userA = new Api().withCookie(state.userACookie);
-	const base = "/v1/plugins/org.reelvault.webhooks";
+	const base = "/v1/ext/org.reelvault.webhooks";
 
 	await suite.case("webhook admin routes are forbidden for user", async (s) => {
 		const response = await userA.get<object>(`${base}/status`);

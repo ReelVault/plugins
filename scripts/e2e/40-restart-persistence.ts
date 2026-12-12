@@ -43,7 +43,7 @@ async function main(): Promise<void> {
 	});
 
 	await suite.case("plugin storage persists across restart", async (s) => {
-		const response = await admin.get<{ requests: Array<{ id: string }> }>("/v1/plugins/org.reelvault.requests/requests", {
+		const response = await admin.get<{ requests: Array<{ id: string }> }>("/v1/ext/org.reelvault.requests/requests", {
 			query: { scope: "all" },
 		});
 		s.expect(response.status === 200, `requests after restart -> ${response.status}`);
@@ -51,9 +51,9 @@ async function main(): Promise<void> {
 	});
 
 	await suite.case("plugin routes serve traffic after restart", async (s) => {
-		const trailers = await admin.get("/v1/plugins/org.reelvault.trailers/stats");
+		const trailers = await admin.get("/v1/ext/org.reelvault.trailers/stats");
 		s.expect(trailers.status === 200, `trailers stats -> ${trailers.status}`);
-		const markers = await userA.get("/v1/plugins/org.reelvault.community-markers/admin/segments");
+		const markers = await userA.get("/v1/ext/org.reelvault.community-markers/admin/segments");
 		s.expect(markers.status === 403, `markers admin route as user should 403, got ${markers.status}`);
 	});
 

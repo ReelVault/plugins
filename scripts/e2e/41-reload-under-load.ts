@@ -16,15 +16,15 @@ async function main(): Promise<void> {
 		const traffic = (async () => {
 			for (;;) {
 				if (stopped) break;
-				const stats = await userA.get("/v1/plugins/org.reelvault.trailers/stats");
-				const summary = await userA.get("/v1/plugins/org.reelvault.requests/requests/summary");
+				const stats = await userA.get("/v1/ext/org.reelvault.trailers/stats");
+				const summary = await userA.get("/v1/ext/org.reelvault.requests/requests/summary");
 				statuses.push(stats.status, summary.status);
 				await Bun.sleep(40);
 			}
 		})();
 
 		await Bun.sleep(500);
-		const reload = await admin.post("/v1/admin/plugins/reload");
+		const reload = await admin.post("/v1/admin/plugins/bulk-reload");
 		s.expect(reload.status === 200, `reload-all -> ${reload.status}`);
 		await Bun.sleep(1_500);
 		stopped = true;
@@ -34,26 +34,26 @@ async function main(): Promise<void> {
 		s.expect(serverErrors.length === 0, `${serverErrors.length}/${statuses.length} responses were 5xx during reload`);
 		s.expect(statuses.length > 20, `traffic loop too short: ${statuses.length} requests`);
 
-		const recovered = await userA.get("/v1/plugins/org.reelvault.trailers/stats");
+		const recovered = await userA.get("/v1/ext/org.reelvault.trailers/stats");
 		s.expect(recovered.status === 200, `stats after reload -> ${recovered.status}`);
 	});
 
 	await suite.case("disable -> enable cycle restores plugin routes", async (s) => {
-		const disabled = await admin.post("/v1/admin/plugins/org.reelvault.trailers/disable");
+		const disabled = await admin.patch("/v1/admin/plugins/org.reelvault.trailers", { body: { enabled: false } });
 		s.expect(disabled.status === 200, `disable -> ${disabled.status}`);
-		const gone = await userA.get("/v1/plugins/org.reelvault.trailers/stats");
+		const gone = await userA.get("/v1/ext/org.reelvault.trailers/stats");
 		s.expect(gone.status === 404, `route while disabled -> ${gone.status}`);
-		const enabled = await admin.post("/v1/admin/plugins/org.reelvault.trailers/enable");
+		const enabled = await admin.patch("/v1/admin/plugins/org.reelvault.trailers", { body: { enabled: true } });
 		s.expect(enabled.status === 200, `enable -> ${enabled.status}`);
-		const back = await userA.get("/v1/plugins/org.reelvault.trailers/stats");
+		const back = await userA.get("/v1/ext/org.reelvault.trailers/stats");
 		s.expect(back.status === 200, `route after enable -> ${back.status}`);
 	});
 
 	await suite.case("disabled plugin disappears from user ui manifest", async (s) => {
-		await admin.post("/v1/admin/plugins/org.reelvault.bug-reports/disable");
+		await admin.patch("/v1/admin/plugins/org.reelvault.bug-reports", { body: { enabled: false } });
 		const manifest = await userA.get<{ plugins: Record<string, unknown> }>("/v1/plugins/ui/manifest");
 		s.expect(!("org.reelvault.bug-reports" in (manifest.body.plugins ?? {})), "disabled plugin still in ui manifest");
-		await admin.post("/v1/admin/plugins/org.reelvault.bug-reports/enable");
+		await admin.patch("/v1/admin/plugins/org.reelvault.bug-reports", { body: { enabled: true } });
 		const restored = await userA.get<{ plugins: Record<string, unknown> }>("/v1/plugins/ui/manifest");
 		s.expect("org.reelvault.bug-reports" in (restored.body.plugins ?? {}), "re-enabled plugin missing from ui manifest");
 	});

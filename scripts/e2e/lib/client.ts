@@ -41,7 +41,7 @@ export class PluginApi {
 	}
 
 	private path(sub: string): string {
-		return `/v1/plugins/${this.pluginId}${sub}`;
+		return `/v1/ext/${this.pluginId}${sub}`;
 	}
 
 	get<T>(sub = "/", query?: Record<string, string | number | boolean | undefined>, cookie?: string): Promise<ApiResponse<T>> {

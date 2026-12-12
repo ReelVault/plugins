@@ -20,7 +20,7 @@ calls can be made against the in-memory test host and a dev server.
    ```
    There is no build step: `index.ts` is the backend entry and `ui.json` is
    schema-only (no custom-element bundle).
-2. Reload plugins: `POST /v1/admin/plugins/reload`, or restart the dev server.
+2. Reload plugins: `POST /v1/admin/plugins/bulk-reload`, or restart the dev server.
 3. Read `GET /v1/admin/plugins/org.reelvault.test.kitchen-sink/grant`, then
    approve it with
    `POST /v1/admin/plugins/org.reelvault.test.kitchen-sink/grant/approve`.
@@ -44,7 +44,7 @@ All fields have safe defaults:
 ## Route table
 
 Authenticated routes are mounted under
-`/v1/plugins/org.reelvault.test.kitchen-sink/` and default to `access: "user"`.
+`/v1/ext/org.reelvault.test.kitchen-sink/` and default to `access: "user"`.
 
 | Method | Path | Access | What it proves |
 |---|---|---|---|

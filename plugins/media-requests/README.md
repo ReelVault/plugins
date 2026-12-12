@@ -29,7 +29,7 @@ availability, and run a request-and-approval flow for admins.
 
 ## HTTP routes
 
-All paths are relative to `/v1/plugins/org.reelvault.requests`:
+All paths are relative to `/v1/ext/org.reelvault.requests`:
 
 | Method | Path | Access | Description |
 |---|---|---|---|

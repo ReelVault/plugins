@@ -19,7 +19,7 @@ servers. Do not add v2 fields to this fixture while that work is in flight.
    ```
    A plain copy works too. There is no build step: `index.ts` is the backend
    entry and `ui.json` is schema-only (no custom element bundle).
-2. Reload plugins: `POST /v1/admin/plugins/reload`, or restart the dev server.
+2. Reload plugins: `POST /v1/admin/plugins/bulk-reload`, or restart the dev server.
 3. Enable **Plugin Probe** under **Admin → Plugins**, then watch the server log.
    The schema-only page is at `/plugins/org.reelvault.test.plugin-probe/page/probe`.
 
@@ -28,7 +28,7 @@ A symlink is convenient during development, but remember that the host reads
 
 ## HTTP endpoints
 
-All routes are mounted under `/v1/plugins/org.reelvault.test.plugin-probe/`
+All routes are mounted under `/v1/ext/org.reelvault.test.plugin-probe/`
 and require an authenticated user.
 
 | Method | Path | Description |

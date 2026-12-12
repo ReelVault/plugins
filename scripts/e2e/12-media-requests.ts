@@ -33,13 +33,13 @@ const FULFIL_TITLE = "Tears of Steel";
 const FULFIL_FILE = "Tears of Steel (2012).mp4";
 
 async function cleanupStaleRequests(admin: Api): Promise<void> {
-	const response = await admin.get<RequestsResponse>("/v1/plugins/org.reelvault.requests/requests", { query: { scope: "all" } });
+	const response = await admin.get<RequestsResponse>("/v1/ext/org.reelvault.requests/requests", { query: { scope: "all" } });
 	const stale = response.body.requests.filter(
 		(request) =>
 			request.title.includes(FULFIL_TITLE) || request.title.startsWith("Bulk Filler") || request.title.startsWith("Foreign Target"),
 	);
 	for (const request of stale) {
-		await admin.delete(`/v1/plugins/org.reelvault.requests/requests/${request.id}`);
+		await admin.delete(`/v1/ext/org.reelvault.requests/requests/${request.id}`);
 	}
 }
 
@@ -48,7 +48,7 @@ async function main(): Promise<void> {
 	const admin = new Api().withCookie(state.adminCookie);
 	const userA = new Api().withCookie(state.userACookie);
 	const userB = new Api().withCookie(state.userBCookie);
-	const base = "/v1/plugins/org.reelvault.requests";
+	const base = "/v1/ext/org.reelvault.requests";
 	await cleanupStaleRequests(admin);
 
 	await suite.case("providers endpoint lists discovery-capable provider", async (s) => {
@@ -292,7 +292,7 @@ async function _resolveUserId(api: Api): Promise<string> {
 }
 
 async function findRequestId(api: Api, title: string): Promise<string | null> {
-	const response = await api.get<RequestsResponse>("/v1/plugins/org.reelvault.requests/requests", { query: { scope: "all" } });
+	const response = await api.get<RequestsResponse>("/v1/ext/org.reelvault.requests/requests", { query: { scope: "all" } });
 	return response.body.requests.find((request) => request.title.includes(title))?.id ?? null;
 }
 

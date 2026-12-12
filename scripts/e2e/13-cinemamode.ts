@@ -60,12 +60,12 @@ async function main(): Promise<void> {
 	});
 
 	await suite.case("pre-roll without mediaFileId -> 400", async (s) => {
-		const response = await userA.get<object>("/v1/plugins/org.reelvault.cinemamode/pre-roll");
+		const response = await userA.get<object>("/v1/ext/org.reelvault.cinemamode/pre-roll");
 		s.expect(response.status === 400, `expected 400, got ${response.status}`);
 	});
 
 	await suite.case("pre-roll returns trailers for a library movie with owned recommendations", async (s) => {
-		const response = await userA.get<PreRoll>("/v1/plugins/org.reelvault.cinemamode/pre-roll", { mediaFileId: anchorId });
+		const response = await userA.get<PreRoll>("/v1/ext/org.reelvault.cinemamode/pre-roll", { mediaFileId: anchorId });
 		s.expect(response.status === 200, `pre-roll -> ${response.status} ${JSON.stringify(response.body)}`);
 		const entries = response.body.entries ?? [];
 		s.expect(
@@ -79,12 +79,12 @@ async function main(): Promise<void> {
 	});
 
 	await suite.case("user cannot call admin preview", async (s) => {
-		const response = await userA.get<object>("/v1/plugins/org.reelvault.cinemamode/preview", { mediaFileId: anchorId });
+		const response = await userA.get<object>("/v1/ext/org.reelvault.cinemamode/preview", { mediaFileId: anchorId });
 		s.expect(response.status === 403, `expected 403, got ${response.status}`);
 	});
 
 	await suite.case("admin preview reports config", async (s) => {
-		const response = await admin.get<PreRoll>("/v1/plugins/org.reelvault.cinemamode/preview", { mediaFileId: anchorId });
+		const response = await admin.get<PreRoll>("/v1/ext/org.reelvault.cinemamode/preview", { mediaFileId: anchorId });
 		s.expect(response.status === 200, `preview -> ${response.status}`);
 		s.expect(response.body.config?.enabled === true, `preview config enabled=${response.body.config?.enabled}`);
 		s.expect(response.body.config?.trailerCount === 3, `preview trailerCount=${response.body.config?.trailerCount}`);
@@ -97,13 +97,13 @@ async function main(): Promise<void> {
 		});
 		s.expect(off.status === 200, `disable -> ${off.status}`);
 		await Bun.sleep(500);
-		const disabled = await userA.get<PreRoll>("/v1/plugins/org.reelvault.cinemamode/pre-roll", { mediaFileId: anchorId });
+		const disabled = await userA.get<PreRoll>("/v1/ext/org.reelvault.cinemamode/pre-roll", { mediaFileId: anchorId });
 		s.expect(disabled.status === 200, `pre-roll while disabled -> ${disabled.status}`);
 		s.expect((disabled.body.entries ?? []).length === 0, `disabled pre-roll still returned ${disabled.body.entries?.length} trailers`);
 		const on = await admin.put("/v1/admin/plugins/org.reelvault.cinemamode/config", { cookie: state.adminCookie, body: { enabled: true } });
 		s.expect(on.status === 200, `re-enable -> ${on.status}`);
 		await Bun.sleep(800);
-		const enabled = await userA.get<PreRoll>("/v1/plugins/org.reelvault.cinemamode/pre-roll", { mediaFileId: anchorId });
+		const enabled = await userA.get<PreRoll>("/v1/ext/org.reelvault.cinemamode/pre-roll", { mediaFileId: anchorId });
 		s.expect(
 			(enabled.body.entries ?? []).length > 0,
 			`pre-roll empty after re-enable (secret lost?): ${JSON.stringify(enabled.body).slice(0, 150)}`,

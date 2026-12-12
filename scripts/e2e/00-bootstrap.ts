@@ -120,7 +120,7 @@ async function installMissingPlugins(api: Api, cookie: string): Promise<string[]
 		suite.expect(existsSync(zipPath), `missing dist zip: ${zipPath}`);
 		const form = new FormData();
 		form.append("file", Bun.file(zipPath));
-		const response = await api.post<object>("/v1/admin/plugins/install-upload", { cookie, form });
+		const response = await api.post<object>("/v1/admin/plugins/uploads", { cookie, form });
 		suite.expect(
 			response.status === 200 || response.status === 201,
 			`install-upload ${pluginId} -> ${response.status} ${JSON.stringify(response.body)}`,

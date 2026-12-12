@@ -46,7 +46,7 @@ async function main(): Promise<void> {
 	});
 
 	await suite.case("user receives realtime plugin event when admin changes state", async (s) => {
-		const created = await userB.post<{ request?: { id: string } }>("/v1/plugins/org.reelvault.requests/requests", {
+		const created = await userB.post<{ request?: { id: string } }>("/v1/ext/org.reelvault.requests/requests", {
 			title: `Realtime Probe ${(Math.random() + 1).toString(36).slice(2, 7)}`,
 			mediaType: "movie",
 		});
@@ -72,7 +72,7 @@ async function main(): Promise<void> {
 			socket.addEventListener("message", (event) => {
 				messages.push(typeof event.data === "string" ? event.data : "");
 			});
-			const approved = await admin.patch(`/v1/plugins/org.reelvault.requests/requests/${requestId}`, { body: { status: "approved" } });
+			const approved = await admin.patch(`/v1/ext/org.reelvault.requests/requests/${requestId}`, { body: { status: "approved" } });
 			s.expect(approved.status === 200, `approve -> ${approved.status}`);
 			const seen = await expectWait(
 				() => {
@@ -86,12 +86,12 @@ async function main(): Promise<void> {
 			s.expect(Boolean(seen), "no requests.changed event received");
 		} finally {
 			socket.close();
-			await userB.delete(`/v1/plugins/org.reelvault.requests/requests/${requestId}`);
+			await userB.delete(`/v1/ext/org.reelvault.requests/requests/${requestId}`);
 		}
 	});
 
 	await suite.case("realtime fan-out carries no sensitive request data", async (s) => {
-		const created = await userB.post<{ request?: { id: string } }>("/v1/plugins/org.reelvault.requests/requests", {
+		const created = await userB.post<{ request?: { id: string } }>("/v1/ext/org.reelvault.requests/requests", {
 			title: `Foreign Scope Probe ${(Math.random() + 1).toString(36).slice(2, 7)}`,
 			mediaType: "movie",
 		});
@@ -111,7 +111,7 @@ async function main(): Promise<void> {
 		});
 		try {
 			await Bun.sleep(1_000);
-			const approved = await admin.patch(`/v1/plugins/org.reelvault.requests/requests/${requestId}`, { body: { status: "approved" } });
+			const approved = await admin.patch(`/v1/ext/org.reelvault.requests/requests/${requestId}`, { body: { status: "approved" } });
 			suite.expect(approved.status === 200, `approve -> ${approved.status}`);
 			await Bun.sleep(2_500);
 			const fanOut = messages.find((message) => message.includes("requests.changed"));
@@ -126,7 +126,7 @@ async function main(): Promise<void> {
 			}
 		} finally {
 			socket.close();
-			await userB.delete(`/v1/plugins/org.reelvault.requests/requests/${requestId}`);
+			await userB.delete(`/v1/ext/org.reelvault.requests/requests/${requestId}`);
 		}
 	});
 

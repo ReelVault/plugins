@@ -26,7 +26,7 @@ async function upload(admin: Api, path: string): Promise<number> {
 	for (let attempts = 0; attempts < 4; attempts++) {
 		const form = new FormData();
 		form.append("file", Bun.file(path));
-		const response = await admin.post<{ retryAfterSeconds?: number }>("/v1/admin/plugins/install-upload", { form });
+		const response = await admin.post<{ retryAfterSeconds?: number }>("/v1/admin/plugins/uploads", { form });
 		if (response.status !== 429) return response.status;
 		await Bun.sleep(((response.body.retryAfterSeconds ?? 30) + 2) * 1_000);
 	}
@@ -130,17 +130,17 @@ async function main(): Promise<void> {
 	});
 
 	await suite.case("uninstall removes routes; reinstall restores them", async (s) => {
-		const probe = await admin.get("/v1/plugins/org.reelvault.trailers/stats");
+		const probe = await admin.get("/v1/ext/org.reelvault.trailers/stats");
 		s.expect(probe.status === 200, `pre-uninstall route -> ${probe.status}`);
-		const removed = await admin.post("/v1/admin/plugins/org.reelvault.trailers/uninstall");
+		const removed = await admin.delete("/v1/admin/plugins/org.reelvault.trailers", { body: { confirm: "org.reelvault.trailers" } });
 		s.expect(removed.status === 200 || removed.status === 403, `uninstall -> ${removed.status} ${JSON.stringify(removed.body)}`);
 		if (removed.status === 403) return;
-		const gone = await admin.get("/v1/plugins/org.reelvault.trailers/stats");
+		const gone = await admin.get("/v1/ext/org.reelvault.trailers/stats");
 		s.expect(gone.status === 404, `route after uninstall -> ${gone.status}`);
 		const reinstalled = await reinstall(admin);
 		s.expect(reinstalled === 200 || reinstalled === 201, `reinstall -> ${reinstalled}`);
 		await Bun.sleep(800);
-		const restored = await admin.get("/v1/plugins/org.reelvault.trailers/stats");
+		const restored = await admin.get("/v1/ext/org.reelvault.trailers/stats");
 		s.expect(restored.status === 200, `route after reinstall -> ${restored.status}`);
 	});
 

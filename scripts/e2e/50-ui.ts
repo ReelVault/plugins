@@ -172,19 +172,19 @@ const MANAGED_STATUS_PATTERN = /\bOpen\b/;
 const MANAGED_SEVERITY_PATTERN = /\bLow\b/;
 
 async function cleanupStaleUserRequests(userA: Api): Promise<void> {
-	const response = await userA.get<{ requests?: Array<{ id: string; title: string }> }>("/v1/plugins/org.reelvault.requests/requests");
+	const response = await userA.get<{ requests?: Array<{ id: string; title: string }> }>("/v1/ext/org.reelvault.requests/requests");
 	const stale = (response.body.requests ?? []).filter((request) => STALE_REQUEST_TITLE_PATTERN.test(request.title));
 	for (const request of stale) {
-		await userA.delete(`/v1/plugins/org.reelvault.requests/requests/${request.id}`);
+		await userA.delete(`/v1/ext/org.reelvault.requests/requests/${request.id}`);
 	}
 }
 
 async function cleanupBugReports(admin: Api): Promise<void> {
-	const response = await admin.get<{ reports?: Array<{ id: string }> }>("/v1/plugins/org.reelvault.bug-reports/reports", {
+	const response = await admin.get<{ reports?: Array<{ id: string }> }>("/v1/ext/org.reelvault.bug-reports/reports", {
 		query: { scope: "all" },
 	});
 	for (const report of response.body.reports ?? []) {
-		await admin.delete(`/v1/plugins/org.reelvault.bug-reports/reports/${report.id}`);
+		await admin.delete(`/v1/ext/org.reelvault.bug-reports/reports/${report.id}`);
 	}
 }
 
@@ -278,7 +278,7 @@ async function main(): Promise<void> {
 		await suite.case("admin bug-reports Manage dialog opens and persists admin notes", async (s) => {
 			await cleanupBugReports(admin);
 			const marker = `Manage probe ${(Math.random() + 1).toString(36).slice(2, 7)}`;
-			const created = await userA.post<{ report?: { id: string } }>("/v1/plugins/org.reelvault.bug-reports/reports", {
+			const created = await userA.post<{ report?: { id: string } }>("/v1/ext/org.reelvault.bug-reports/reports", {
 				body: { title: `E2E UI Manage ${marker}`, category: "ui", severity: "low", description: "Manage dialog probe." },
 			});
 			s.expect(created.status === 201, `probe report -> ${created.status}`);
@@ -309,9 +309,7 @@ async function main(): Promise<void> {
 				await page.screenshot({ path: join(SHOTS, "admin-bug-reports-manage.png"), fullPage: true });
 				await page.close();
 
-				const item = await admin.get<{ report?: { adminNotes?: string } }>(
-					`/v1/plugins/org.reelvault.bug-reports/reports/item/${reportId}`,
-				);
+				const item = await admin.get<{ report?: { adminNotes?: string } }>(`/v1/ext/org.reelvault.bug-reports/reports/item/${reportId}`);
 				s.expect(item.body.report?.adminNotes === marker, `admin notes not persisted: ${JSON.stringify(item.body).slice(0, 160)}`);
 			} finally {
 				await cleanupBugReports(admin);
@@ -320,11 +318,11 @@ async function main(): Promise<void> {
 
 		await suite.case("user dashboard renders media-requests coming-soon section", async (s) => {
 			const marker = `Dashboard Probe ${(Math.random() + 1).toString(36).slice(2, 7)}`;
-			const created = await userA.post<{ request?: { id: string } }>("/v1/plugins/org.reelvault.requests/requests", {
+			const created = await userA.post<{ request?: { id: string } }>("/v1/ext/org.reelvault.requests/requests", {
 				body: { title: marker, mediaType: "movie" },
 			});
 			s.expect(created.status === 201, `probe request -> ${created.status}`);
-			const approved = await admin.patch(`/v1/plugins/org.reelvault.requests/requests/${created.body.request?.id}`, {
+			const approved = await admin.patch(`/v1/ext/org.reelvault.requests/requests/${created.body.request?.id}`, {
 				body: { status: "approved" },
 			});
 			s.expect(approved.status === 200, `approve -> ${approved.status}`);
@@ -345,7 +343,7 @@ async function main(): Promise<void> {
 			s.expect(visible, "approved request missing from coming-soon widget");
 			await page.screenshot({ path: join(SHOTS, "user-dashboard.png"), fullPage: true });
 			await page.close();
-			await admin.patch(`/v1/plugins/org.reelvault.requests/requests/${created.body.request?.id}`, {
+			await admin.patch(`/v1/ext/org.reelvault.requests/requests/${created.body.request?.id}`, {
 				body: { status: "available" },
 			});
 		});
@@ -410,7 +408,7 @@ async function main(): Promise<void> {
 			await Bun.sleep(5_000);
 
 			const marker = `Realtime UI ${(Math.random() + 1).toString(36).slice(2, 7)}`;
-			const created = await userA.post<{ request?: { id: string } }>("/v1/plugins/org.reelvault.requests/requests", {
+			const created = await userA.post<{ request?: { id: string } }>("/v1/ext/org.reelvault.requests/requests", {
 				body: { title: marker, mediaType: "movie" },
 			});
 			suite.expect(created.status === 201, `probe request -> ${created.status}`);
@@ -419,23 +417,23 @@ async function main(): Promise<void> {
 			try {
 				let appeared = await pollContent(page, marker, 8_000);
 				if (!appeared) {
-					await admin.patch(`/v1/plugins/org.reelvault.requests/requests/${requestId}`, { body: { status: "pending" } });
+					await admin.patch(`/v1/ext/org.reelvault.requests/requests/${requestId}`, { body: { status: "pending" } });
 					appeared = await pollContent(page, marker, 12_000);
 				}
 				s.expect(appeared, "created request did not appear on user page without reload");
-				const approved = await admin.patch(`/v1/plugins/org.reelvault.requests/requests/${requestId}`, {
+				const approved = await admin.patch(`/v1/ext/org.reelvault.requests/requests/${requestId}`, {
 					body: { status: "approved" },
 				});
 				suite.expect(approved.status === 200, `approve -> ${approved.status}`);
 				let badge = await pollContent(page, "approved", 8_000, (text) => APPROVED_LABEL_PATTERN.test(text));
 				if (!badge) {
-					await admin.patch(`/v1/plugins/org.reelvault.requests/requests/${requestId}`, { body: { status: "approved" } });
+					await admin.patch(`/v1/ext/org.reelvault.requests/requests/${requestId}`, { body: { status: "approved" } });
 					badge = await pollContent(page, "approved", 12_000, (text) => APPROVED_LABEL_PATTERN.test(text));
 				}
 				s.expect(badge, "approval status did not propagate without reload");
 				await page.screenshot({ path: join(SHOTS, "realtime-requests.png"), fullPage: true });
 			} finally {
-				await userA.delete(`/v1/plugins/org.reelvault.requests/requests/${requestId}`);
+				await userA.delete(`/v1/ext/org.reelvault.requests/requests/${requestId}`);
 				await page.close();
 			}
 		});

@@ -26,10 +26,10 @@ interface ReportResponse {
 }
 
 async function cleanupAllReports(admin: Api): Promise<void> {
-	const response = await admin.get<{ reports?: Report[] }>("/v1/plugins/org.reelvault.bug-reports/reports", { query: { scope: "all" } });
+	const response = await admin.get<{ reports?: Report[] }>("/v1/ext/org.reelvault.bug-reports/reports", { query: { scope: "all" } });
 	const reports = response.body.reports ?? [];
 	for (const report of reports) {
-		await admin.delete(`/v1/plugins/org.reelvault.bug-reports/reports/${report.id}`);
+		await admin.delete(`/v1/ext/org.reelvault.bug-reports/reports/${report.id}`);
 	}
 }
 
@@ -38,7 +38,7 @@ async function main(): Promise<void> {
 	const admin = new Api().withCookie(state.adminCookie);
 	const userA = new Api().withCookie(state.userACookie);
 	const userB = new Api().withCookie(state.userBCookie);
-	const base = "/v1/plugins/org.reelvault.bug-reports";
+	const base = "/v1/ext/org.reelvault.bug-reports";
 	await cleanupAllReports(admin);
 
 	let createdId = "";

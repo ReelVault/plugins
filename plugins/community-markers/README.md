@@ -39,7 +39,7 @@ recaps, chapters and highlights) in the spirit of SponsorBlock.
 
 ## HTTP routes
 
-All routes live under `/v1/plugins/org.reelvault.community-markers/`:
+All routes live under `/v1/ext/org.reelvault.community-markers/`:
 
 - `GET /segments?mediaFileId={id}` — segments with their score and the current user's vote.
 - `POST /segments` — submit a segment (`{ mediaFileId, type, startSeconds, endSeconds, label? }`).

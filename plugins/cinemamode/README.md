@@ -23,5 +23,5 @@ trailers at any time.
 - `trailerCount` — number of trailers, 1–5 (default 3)
 - `libraryOnly` — library titles only (default on)
 
-Diagnostic endpoint: `GET /v1/plugins/org.reelvault.cinemamode/preview?mediaFileId=…`
+Diagnostic endpoint: `GET /v1/ext/org.reelvault.cinemamode/preview?mediaFileId=…`
 (admin) — shows what would be played.

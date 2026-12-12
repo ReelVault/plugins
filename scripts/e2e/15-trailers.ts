@@ -15,7 +15,7 @@ async function main(): Promise<void> {
 	const state = ensure(readState(), "run 00-bootstrap first");
 	const admin = new Api().withCookie(state.adminCookie);
 	const userA = new Api().withCookie(state.userACookie);
-	const base = "/v1/plugins/org.reelvault.trailers";
+	const base = "/v1/ext/org.reelvault.trailers";
 	const metadataId = state.movies[0]?.metadataId;
 
 	await suite.case("trailer by metadataId found", async (s) => {

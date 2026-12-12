@@ -33,7 +33,7 @@ async function main(): Promise<void> {
 	const userB = new Api().withCookie(state.userBCookie);
 	const mediaFileId = state.seriesEpisode?.mediaFileId;
 	suite.expect(Boolean(mediaFileId), "no episode mediaFileId in state");
-	const base = "/v1/plugins/org.reelvault.community-markers";
+	const base = "/v1/ext/org.reelvault.community-markers";
 
 	await suite.case("segment submit without body is rejected", async (s) => {
 		const response = await userA.post<object>(`${base}/segments`, {});

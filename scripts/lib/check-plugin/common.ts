@@ -175,7 +175,7 @@ export function isSafeHref(value: unknown): value is string {
 	}
 }
 
-/** A plugin route path: relative to `/v1/plugins/<id>/`, without traversal or a query. */
+/** A plugin route path: relative to `/v1/ext/<id>/`, without traversal or a query. */
 export function isPluginSubPath(value: unknown): value is string {
 	if (!nonEmptyString(value)) return false;
 	const withoutLeading = value.startsWith("/") ? value.slice(1) : value;
