@@ -70,7 +70,7 @@ async function main(): Promise<void> {
 		s.expect(response.status === 400, `expected 400 (both providerId+externalId required), got ${response.status}`);
 	});
 
-	await suite.case("invalid search body is rejected with 422", async (s) => {
+	await suite.case("invalid search query is rejected with 422", async (s) => {
 		const response = await admin.get<object>("/v1/lookup/metadata", { query: { type: "movie", year: 10 } });
 		s.expect(response.status === 422 || response.status === 400, `expected 4xx, got ${response.status}`);
 	});
