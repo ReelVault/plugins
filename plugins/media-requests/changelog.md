@@ -1,3 +1,9 @@
+# v1.0.5
+
+### Fixes
+
+- **Faster request sync** — the periodic library scan matched file names against pending requests by re-normalizing every title for every file, which stalled the server for over a second on a large library. Each title and file name is now normalized once per scan; matching behavior is unchanged.
+
 # v1.0.4
 
 ### Fixes

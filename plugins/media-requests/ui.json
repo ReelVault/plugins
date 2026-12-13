@@ -1,6 +1,6 @@
 {
 	"name": "Media Requests",
-	"version": "1.0.4",
+	"version": "1.0.5",
 	"defaultLocale": "en",
 	"entry": "./dist/ui/index.js",
 	"pages": [

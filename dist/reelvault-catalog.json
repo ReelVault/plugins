@@ -152,10 +152,10 @@
 		{
 			"id": "org.reelvault.requests",
 			"name": "Media Requests",
-			"version": "1.0.4",
+			"version": "1.0.5",
 			"description": "Users request missing movies and series; admins approve; users are notified automatically when a title lands in the library.",
 			"category": "automation",
-			"changelog": "1.0.4: failed requests return a readable error instead of crashing, My requests counters show only the current profile, and file-name matches link to the title. 1.0.3: the Requests and My requests pages no longer add top-navigation buttons — they live in the profile menu next to the existing entry. 1.0.2: request storage writes are now atomic (host-locked update).",
+			"changelog": "1.0.5: the periodic request sync no longer stalls the server while scanning the library — file-name matching normalizes each title and file name once instead of per pair. 1.0.4: failed requests return a readable error instead of crashing, My requests counters show only the current profile, and file-name matches link to the title. 1.0.3: the Requests and My requests pages no longer add top-navigation buttons — they live in the profile menu next to the existing entry. 1.0.2: request storage writes are now atomic (host-locked update).",
 			"capabilities": [
 				"httpRoute",
 				"storage",
@@ -166,10 +166,17 @@
 				"mediaRead",
 				"metadataRead"
 			],
-			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.requests/org.reelvault.requests-1.0.4.zip",
-			"checksum": "sha256-4989bb50b0fe4e1b9124905f66241bd890d71ff1069f8354dfc5f7d8e25cf1fc",
-			"date": "2026-11-03T13:34:11.412Z",
+			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.requests/org.reelvault.requests-1.0.5.zip",
+			"checksum": "sha256-553155a27be53a1c891acde60e0eb1e32e05fbe16ce871767b30a93bcbebc036",
+			"date": "2026-12-13T19:20:50.727Z",
 			"versions": [
+				{
+					"version": "1.0.4",
+					"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.requests/org.reelvault.requests-1.0.4.zip",
+					"checksum": "sha256-4989bb50b0fe4e1b9124905f66241bd890d71ff1069f8354dfc5f7d8e25cf1fc",
+					"date": "2026-11-03T13:34:11.412Z",
+					"changelog": "1.0.4: failed requests return a readable error instead of crashing, My requests counters show only the current profile, and file-name matches link to the title. 1.0.3: the Requests and My requests pages no longer add top-navigation buttons — they live in the profile menu next to the existing entry. 1.0.2: request storage writes are now atomic (host-locked update)."
+				},
 				{
 					"version": "1.0.3",
 					"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.requests/org.reelvault.requests-1.0.3.zip",

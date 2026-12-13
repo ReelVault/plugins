@@ -39,18 +39,23 @@ function containsPhrase(haystack: string, needle: string): boolean {
 	return false;
 }
 
+/** A request prepared for file-name matching, with its title normalized once. */
+interface PreparedRequest {
+	request: MediaRequest;
+	normalizedTitle: string;
+	year?: number;
+}
+
 /**
  * File-name match for id-less (legacy) requests: whole-phrase title containment,
  * guarded by the release year when both sides carry one.
  */
-function fileMatchesRequest(request: MediaRequest, fileName: string): boolean {
-	const title = normalizeForMatch(request.title);
-	if (!title) return false;
-	const name = normalizeForMatch(fileName);
-	if (!containsPhrase(name, title)) return false;
-	if (!request.year) return true;
-	const years = name.match(YEAR_PATTERN);
-	return !years || years.includes(String(request.year));
+function preparedRequestMatchesFile(prepared: PreparedRequest, normalizedFileName: string): boolean {
+	if (!prepared.normalizedTitle) return false;
+	if (!containsPhrase(normalizedFileName, prepared.normalizedTitle)) return false;
+	if (!prepared.year) return true;
+	const years = normalizedFileName.match(YEAR_PATTERN);
+	return !years || years.includes(String(prepared.year));
 }
 
 export class AvailabilityChecker {
@@ -136,16 +141,23 @@ export class AvailabilityChecker {
 		}
 
 		if (unresolved.length > 0) {
+			// Normalize each title once, not once per (request, file) pair.
+			const prepared: PreparedRequest[] = unresolved.map((request) => ({
+				request,
+				normalizedTitle: normalizeForMatch(request.title),
+				year: request.year,
+			}));
 			const files = await this.host.media.listAllMediaFiles();
 			for (const file of files) {
-				if (unresolved.length === 0) break;
-				const index = unresolved.findIndex((request) => fileMatchesRequest(request, file.fileName));
+				if (prepared.length === 0) break;
+				const normalizedFileName = normalizeForMatch(file.fileName);
+				const index = prepared.findIndex((candidate) => preparedRequestMatchesFile(candidate, normalizedFileName));
 				if (index === -1) continue;
-				const request = unresolved[index];
+				const request = prepared[index]?.request;
 				if (!request) continue;
 				const media = await this.host.media.get(file.mediaFileId);
 				await this.manager.markAsAvailable(request, media?.metadataId);
-				unresolved.splice(index, 1);
+				prepared.splice(index, 1);
 				fulfilled++;
 			}
 		}
