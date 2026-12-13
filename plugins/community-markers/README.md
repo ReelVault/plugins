@@ -1,9 +1,32 @@
-# Community Markers (`org.reelvault.community-markers`)
+# ⏭️ Community Markers
 
-Community-submitted and community-verified video segments (intro, credits,
-recaps, chapters and highlights) in the spirit of SponsorBlock.
+**Skip intros, recaps and credits. Your viewers mark them, and others vote on them.**
 
-## Features
+## What you get
+
+- A skip button in the player.
+- Anyone signed in can add a segment and vote on it.
+- Administrators have the final word on every segment.
+- Available in English and Polish.
+
+## Set it up
+
+1. Open **Admin → Plugins**, install **Community Markers** and open its settings.
+2. Decide if new segments should go live at once (`autoApprove`) or wait for votes.
+
+## Configuration
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `autoApprove` | `false` | New segments go live for everyone immediately. |
+| `approvalThreshold` | `1` | Net score (upvotes minus downvotes) a segment needs to be approved in manual mode. |
+| `rejectionThreshold` | `-2` | Net score (negative) at which a segment is rejected. |
+| `downvotesToHide` | `2` | Downvotes at which a segment is hidden until an administrator decides. |
+
+<details>
+<summary><b>How voting and moderation work</b></summary>
+
+### Features
 
 1. **Segment submission** — users mark a start and end (`startSeconds`, `endSeconds`) and pick a type:
    `intro`, `credits`, `recap`, `chapter`, or `highlight` (a single point in time).
@@ -37,7 +60,7 @@ recaps, chapters and highlights) in the spirit of SponsorBlock.
    the host locale. Failed requests carry an HTTP error status and a `code`
    (for example `404` with `segment.not_found`); the interface translates the code.
 
-## HTTP routes
+### HTTP routes
 
 All routes live under `/v1/ext/org.reelvault.community-markers/`:
 
@@ -52,11 +75,8 @@ Administrator routes:
 - `PATCH /admin/segments?id={id}&mediaFileId={id}` — edit or decide on a segment (locks it).
 - `DELETE /admin/segments?id={id}&mediaFileId={id}` — delete a segment.
 
-## Configuration
+</details>
 
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `autoApprove` | `false` | New segments go live for everyone immediately. |
-| `approvalThreshold` | `1` | Net score (upvotes minus downvotes) a segment needs to be approved in manual mode. |
-| `rejectionThreshold` | `-2` | Net score (negative) at which a segment is rejected. |
-| `downvotesToHide` | `2` | Downvotes at which a segment is hidden until an administrator decides. |
+Plugin ID: `org.reelvault.community-markers`
+
+[← All plugins](../../README.md) · [Installing plugins](https://reelvault.org/guide/plugins)

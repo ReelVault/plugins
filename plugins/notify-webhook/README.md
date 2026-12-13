@@ -1,15 +1,17 @@
-# Notify Webhook (`org.reelvault.notify-webhook`)
+# 📣 Notify Webhook
 
-Sends every in-app notification to a JSON webhook endpoint. Use it to forward new episodes, media requests and plugin alerts to your own service.
+**Sends every ReelVault notification to your own service.**
 
-## Setup
+## What you get
 
-1. Get the URL of an endpoint that accepts JSON `POST` requests.
-2. In ReelVault, open **Admin → Plugins**, open **Notify Webhook** and paste the URL into **Webhook URL**.
-3. Optional: set **Authorization header**, for example `Bearer <your-token>`.
+- Forward new episodes, requests and plugin alerts anywhere that accepts JSON.
+
+## Set it up
+
+1. Get the address of an endpoint that accepts JSON `POST` requests.
+2. Open **Admin → Plugins**, install **Notify Webhook** and open its settings.
+3. Paste it into **Webhook URL**. Add an **Authorization header** if your service needs one.
 4. Choose what to send, then save.
-
-Each notification is sent as one `POST`. If an endpoint does not answer within 15 seconds, ReelVault skips it and writes a log entry. The other channels still deliver.
 
 ## Configuration
 
@@ -20,7 +22,8 @@ Each notification is sent as one `POST`. If an endpoint does not answer within 1
 | `notifyNewEpisodes` | on | Send new-episode notifications |
 | `notifySystem` | on | Send everything else: system and plugin notifications |
 
-## Links
+If an endpoint does not answer within 15 seconds, ReelVault skips it, writes a log entry and still delivers to other channels.
 
-- [Plugins overview](../../README.md)
-- [Installing plugins](https://reelvault.org/guide/plugins) in the ReelVault docs
+Plugin ID: `org.reelvault.notify-webhook`
+
+[← All plugins](../../README.md) · [Installing plugins](https://reelvault.org/guide/plugins)

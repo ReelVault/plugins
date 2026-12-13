@@ -1,16 +1,21 @@
-# OMDb Metadata Provider (`org.reelvault.omdb`)
+# ⭐ OMDb Metadata
 
-A metadata provider backed by the [OMDb API](https://www.omdbapi.com). It supplies IMDb data for movies and series.
+**Adds IMDb data to your movies and shows.**
 
-## Setup
+## What you get
 
-1. Get a free API key at [omdbapi.com](https://www.omdbapi.com). The key arrives by email.
-2. In ReelVault, open **Admin → Plugins**, open **OMDb Metadata Provider** and paste the key into **OMDb API key**.
-3. Save, then scan a library or re-identify a file.
+- Plot, ratings and other IMDb data.
+- A second source you can use next to TMDB.
 
-The key is stored on your server as a secret. ReelVault never shows it again.
+## Set it up
 
-The free plan has a daily request limit, which a large first scan can reach.
+1. Get a free API key at [omdbapi.com](https://www.omdbapi.com). It arrives by email.
+2. Open **Admin → Plugins**, install **OMDb Metadata Provider** and open its settings.
+3. Paste the key and save.
+4. Scan your library.
+
+> [!NOTE]
+> The free OMDb plan has a daily limit, which a large first scan can reach.
 
 ## Configuration
 
@@ -19,7 +24,6 @@ The free plan has a daily request limit, which a large first scan can reach.
 | `apiKey` | none (required) | Your OMDb API key |
 | `plot` | `full` | The plot length to fetch: `full` or `short` |
 
-## Links
+Plugin ID: `org.reelvault.omdb`
 
-- [Plugins overview](../../README.md)
-- [Artwork & descriptions](https://reelvault.org/guide/metadata) in the ReelVault docs
+[← All plugins](../../README.md) · [Installing plugins](https://reelvault.org/guide/plugins)

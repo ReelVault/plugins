@@ -1,9 +1,35 @@
-# Media Requests (`org.reelvault.requests`)
+# 📥 Media Requests
 
-Works like Jellyseerr. Discover movies and series, search, see details with
-availability, and run a request-and-approval flow for admins.
+**Your family and friends ask for movies and shows, and you approve them.**
 
-## Features
+## What you get
+
+- A Discover page with trending, popular and upcoming titles, plus search.
+- Request, approve or reject in a few clicks.
+- A notification when a requested title arrives in your library.
+
+## Set it up
+
+1. Install a metadata provider that supports discovery, such as [TMDB](../tmdb/README.md).
+2. Open **Admin → Plugins**, install **Media Requests** and open its settings.
+3. Choose your limits and save.
+
+> [!NOTE]
+> This plugin tracks requests. It does not download anything.
+
+## Configuration
+
+| Field | Default | What it does |
+|---|---|---|
+| `autoApprove` | off | Approve new requests without an administrator |
+| `notifyOnAvailable` | on | Tell the user when the title arrives |
+| `maxActiveRequestsPerUser` | `10` | Open requests one user may have |
+| `showDashboardSection` | on | Show approved requests on the home page |
+
+<details>
+<summary><b>Technical details</b></summary>
+
+### Features
 
 - **Discover**: carousels for *Trending*, *Popular movies*, *Popular series*,
   *Upcoming movies*, *Top rated* and genre filters. Data comes from installed
@@ -22,12 +48,7 @@ availability, and run a request-and-approval flow for admins.
   - the UI refreshes over realtime (`requests.changed`).
 - **Scheduled task**: `media-requests-sync` periodically reconciles requests with the library.
 
-## Requirements
-
-- A metadata provider that supports discovery (e.g. `org.reelvault.tmdb`).
-  Without one, the Discover page shows a hint and everything else keeps working.
-
-## HTTP routes
+### HTTP routes
 
 All paths are relative to `/v1/ext/org.reelvault.requests`:
 
@@ -44,6 +65,12 @@ All paths are relative to `/v1/ext/org.reelvault.requests`:
 | `PATCH` | `/requests/:id` | `admin` | Change a request's status. |
 | `DELETE` | `/requests/:id` | `user` | Delete / cancel a request. |
 
-## Capabilities
+### Capabilities
 
 - `capabilities`: `httpRoute`, `storage`, `jobs`, `eventHandler`, `notification`, `providerAccess`
+
+</details>
+
+Plugin ID: `org.reelvault.requests`
+
+[← All plugins](../../README.md) · [Installing plugins](https://reelvault.org/guide/plugins)

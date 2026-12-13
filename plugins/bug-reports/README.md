@@ -1,8 +1,30 @@
-# Bug Reports (`org.reelvault.bug-reports`)
+# 🐞 Bug Reports
 
-Lets users report bugs, playback problems, bad metadata and UI glitches straight from the app, and gives admins a panel to triage them.
+**Your users report problems from inside ReelVault, and you handle them in one place.**
 
-## Features
+## What you get
+
+- A **Report a bug** button, also in the player.
+- Reports for playback problems, wrong descriptions and interface glitches.
+- An admin panel with statuses, priorities and notes.
+
+## Set it up
+
+1. Open **Admin → Plugins**, install **Bug Reports** and open its settings.
+2. Choose whether you want a notification for each new report, and save.
+
+## Configuration
+
+| Field | Default | What it does |
+|---|---|---|
+| `notifyAdminsOnReport` | on | Notify administrators about new reports |
+| `maxActiveReportsPerUser` | `20` | Open reports one user may have |
+| `retentionDays` | `90` | How long closed reports are kept |
+
+<details>
+<summary><b>Technical details</b></summary>
+
+### Features
 
 - **Report form**: users submit a category, priority, description, page URL, and browser/OS details.
 - **HTTP routes**:
@@ -15,13 +37,7 @@ Lets users report bugs, playback problems, bad metadata and UI glitches straight
 - **Retention**: the scheduled task `bug-reports-cleanup` deletes closed or rejected reports after the configured retention window.
 - **Admin notifications**: optional in-app notification on every new report.
 
-## Configuration (`config.ts`)
-
-- `notifyAdminsOnReport` (boolean, default `true`): notify admins about new reports.
-- `maxActiveReportsPerUser` (number, default `20`): active reports allowed per user.
-- `retentionDays` (number, default `90`): how long closed reports are kept.
-
-## Frontend (`ui/` + `ui.json`)
+### Frontend (`ui/` + `ui.json`)
 
 The UI is declarative. The website renders the schemas with its own components (Dialog, Input, Select, Textarea, Table…), so it matches the rest of the app. The plugin ships no browser code, and schemas cannot run code. Data and changes go through the plugin's backend routes.
 
@@ -31,3 +47,9 @@ The UI is declarative. The website renders the schemas with its own components (
 - `ui.json` declares the surfaces with `schemaRef` (`./dist/ui/schema-*.json`) and the `root-floating-overlay` and `details-action-bar` slots that open the dialog.
 
 Builder: `@reelvault/sdk/ui/schema` (`defineSchema`, `textField`, `table`, `button`, …). `bun run build-catalog` compiles `schema*.ts` to `dist/ui/schema-*.json` and packs it into the plugin archive.
+
+</details>
+
+Plugin ID: `org.reelvault.bug-reports`
+
+[← All plugins](../../README.md) · [Installing plugins](https://reelvault.org/guide/plugins)

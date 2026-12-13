@@ -1,9 +1,24 @@
-# Trailers (`org.reelvault.trailers`)
+# 📽️ Trailers
 
-On-demand YouTube trailers for movies and series, plus the **Watch trailer**
-action on title pages.
+**Adds a Watch trailer button to movie and show pages.**
 
-## Features
+## What you get
+
+- Finds the best YouTube trailer, in English or Polish.
+- Plays it in a window on the title page.
+
+## Set it up
+
+1. Open **Admin → Plugins**, install **Trailers** and open its settings.
+2. Paste a free [TMDB API key](https://www.themoviedb.org/settings/api). Without it, no trailers are found.
+3. Save, then open any title.
+
+Want trailers before the movie starts? See [Cinemamode](../cinemamode/README.md).
+
+<details>
+<summary><b>Technical details</b></summary>
+
+### Features
 
 - Finds the best YouTube trailer for a title from TMDB's video list. It searches
   the language set in `preferredLanguage` (English or Polish) first, then falls
@@ -16,12 +31,13 @@ action on title pages.
 - Sends its TMDB requests through the host's outbound HTTP capability, so the
   `plugins.http.allowedDomains` setting and the SSRF guard apply to them.
 
-## Routes
+### Routes
 
 - `GET /trailer`: the trailer for a title. Pass `metadataId`, or `title` / `tmdbId`, with optional `mediaType` and `year`.
 - `GET /stats`: the number of cached trailers, split into movies and series.
 
-## Related
+</details>
 
-- The trailer dialog is declarative (a schema) and sits in the `details-action-bar` slot.
-- [Cinemamode](../cinemamode) plays trailers before a movie.
+Plugin ID: `org.reelvault.trailers`
+
+[← All plugins](../../README.md) · [Installing plugins](https://reelvault.org/guide/plugins)

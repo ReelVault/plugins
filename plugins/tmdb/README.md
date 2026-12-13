@@ -1,16 +1,18 @@
-# TMDB Metadata Provider (`org.reelvault.tmdb`)
+# 🎬 TMDB Metadata
 
-A metadata provider backed by [The Movie Database (TMDB)](https://www.themoviedb.org). It supplies titles, overviews, details and artwork for movies and series. It also adds an admin page that shows which TMDB collections in your library are incomplete (see [Collection gaps](#collection-gaps)).
+**Gives your movies and shows posters, descriptions and artwork from The Movie Database. Start with this one.**
 
-This product uses the TMDB API but is not endorsed or certified by TMDB.
+## What you get
 
-## Setup
+- Titles, overviews and artwork, in the language you choose.
+- A **Collection gaps** admin page that shows which movies are missing from your collections.
 
-1. Create a free account at [themoviedb.org](https://www.themoviedb.org) and get an API key or a read access token from your account settings.
-2. In ReelVault, open **Admin → Plugins**, open **TMDB Metadata Provider** and paste the key into **TMDB API key (Read Access Token)**.
-3. Save, then scan a library or re-identify a file.
+## Set it up
 
-The key is stored on your server as a secret. ReelVault never shows it again.
+1. Create a free account at [themoviedb.org](https://www.themoviedb.org) and copy your API key or read access token from [the API settings](https://www.themoviedb.org/settings/api).
+2. Open **Admin → Plugins**, install **TMDB Metadata Provider** and open its settings.
+3. Paste the key and save.
+4. Scan your library.
 
 ## Configuration
 
@@ -24,7 +26,10 @@ The key is stored on your server as a secret. ReelVault never shows it again.
 
 Use language codes such as `en-US`, `pl-PL`, `pt-BR` or `de`.
 
-## Collection gaps
+<details>
+<summary><b>Collection gaps and technical details</b></summary>
+
+### Collection gaps
 
 The plugin adds a **Collection gaps** page (Polish: **Braki w kolekcjach**) to the admin navigation. It lists the TMDB collections found in your library and the movies missing from each one. It uses the same API key and language as the metadata provider, so the key is configured once.
 
@@ -49,7 +54,10 @@ Errors use stable codes: `collection-gaps.invalid_tmdb_id`, `collection-gaps.api
 
 TMDB requests for collections go through the host's outbound HTTP client, so the server's outbound domain allowlist and SSRF guard apply.
 
-## Links
+</details>
 
-- [Plugins overview](../../README.md)
-- [Artwork & descriptions](https://reelvault.org/guide/metadata) in the ReelVault docs
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+Plugin ID: `org.reelvault.tmdb`
+
+[← All plugins](../../README.md) · [Installing plugins](https://reelvault.org/guide/plugins)

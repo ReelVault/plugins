@@ -1,6 +1,6 @@
 # ReelVault plugins — E2E test harness
 
-Full end-to-end test suite for all 8 official plugins, run against an isolated
+End-to-end test suite for 8 of the 9 official plugins (all but Notify Webhook), run against an isolated
 ReelVault instance (port **4660**, data in `/tmp/rv-plugins-e2e/data`, web dist
 built fresh from `../website`).
 
