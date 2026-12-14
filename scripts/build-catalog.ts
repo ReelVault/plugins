@@ -18,6 +18,7 @@ import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { zipSync } from "fflate";
 import { buildVersionHistory, type CatalogVersionEntry, extractArchivedVersion, resolveEntryDate } from "./catalog-history";
+import { isArray, nonEmptyString } from "./lib/check-plugin/common";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const PLUGINS_DIR = join(ROOT, "plugins");
@@ -221,6 +222,23 @@ async function buildPluginUi(sourceDir: string): Promise<void> {
 	if ((await build.exited) !== 0) throw new Error(`UI build failed for ${uiDir}`);
 }
 
+/** Packs the event files `ui.json` lists and the images they name, at the same relative paths. */
+async function stageSeasonalEvents(sourceDir: string, stagingDir: string): Promise<void> {
+	const stage = async (path: string): Promise<void> => {
+		await Bun.write(join(stagingDir, path), await Bun.file(join(sourceDir, path)).arrayBuffer());
+	};
+	const ui: unknown = await Bun.file(join(sourceDir, "ui.json")).json();
+	const eventFiles = isRecord(ui) && isArray(ui.seasonalEventFiles) ? ui.seasonalEventFiles.filter(nonEmptyString) : [];
+	for (const eventFile of eventFiles) {
+		const event: unknown = await Bun.file(join(sourceDir, eventFile)).json();
+		const decorations = isRecord(event) && isArray(event.decorations) ? event.decorations : [];
+		await stage(eventFile);
+		for (const decoration of decorations) {
+			if (isRecord(decoration) && nonEmptyString(decoration.asset)) await stage(decoration.asset);
+		}
+	}
+}
+
 /**
  * Compiles every type-safe schema module (`ui/schema.ts`, `ui/schema-*.ts`) to
  * `ui/dist/<name>.json`, which the plugin's `ui.json` references via `schemaRef`.
@@ -344,6 +362,7 @@ for (const pluginDirName of (await readdir(PLUGINS_DIR, { withFileTypes: true })
 	await Bun.write(join(stagingDir, "plugin.json"), JSON.stringify(stagedManifest, null, "\t"));
 	if (await Bun.file(join(sourceDir, "ui.json")).exists()) {
 		await Bun.write(join(stagingDir, "ui.json"), await Bun.file(join(sourceDir, "ui.json")).arrayBuffer());
+		await stageSeasonalEvents(sourceDir, stagingDir);
 	}
 
 	// Frontend: build the plugin's own web bundle (ui/) and pack it under dist/ui.

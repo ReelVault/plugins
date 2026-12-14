@@ -1,0 +1,8 @@
+{
+	"id": "org.reelvault.seasonal-events",
+	"name": "Seasonal events",
+	"version": "1.0.0",
+	"description": "Holiday looks for the web app: lights, snow caps, drifts and falling snow. Each event lives in its own folder under events/.",
+	"entry": "./index.ts",
+	"capabilities": ["storage"]
+}
