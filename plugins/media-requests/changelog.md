@@ -1,3 +1,9 @@
+# v1.0.6
+
+### Fixes
+
+- **Plugin loads again on current servers** — every HTTP route now declares its access level explicitly, as the host requires; routes without a declared level were refused at load. Browsing, searching and your own requests stay available to signed-in users, and changing a request's status stays administrator-only.
+
 # v1.0.5
 
 ### Fixes

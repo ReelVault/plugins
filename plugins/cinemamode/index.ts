@@ -18,6 +18,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/pre-roll",
+			access: "user",
 			handler: async ({ query }) => {
 				const mediaFileId = typeof query.mediaFileId === "string" ? query.mediaFileId : "";
 				if (!mediaFileId) return fail(400, "invalid_request", { field: "mediaFileId" });

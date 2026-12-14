@@ -125,6 +125,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/providers",
+			access: "user",
 			handler: async () => ({
 				body: { providers: await providerAccess.list() },
 			}),
@@ -134,6 +135,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/discover",
+			access: "user",
 			handler: async ({ query }) => {
 				if (!isDiscoveryCategory(query.category)) {
 					return { status: 400, body: { code: "requests.invalid_category", error: "Invalid discovery category." } };
@@ -158,6 +160,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/search",
+			access: "user",
 			handler: async ({ query }) => {
 				const text = (query.query ?? query.q ?? "").trim();
 				if (!text) return { body: { items: [] } };
@@ -171,6 +174,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/genres",
+			access: "user",
 			handler: async ({ query }) => ({
 				body: { genres: await discoverService.genres(parseMediaType(query.mediaType), nonEmpty(query.providerId)) },
 			}),
@@ -180,6 +184,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/details",
+			access: "user",
 			handler: async ({ query }) => {
 				const providerId = query.providerId;
 				const externalId = query.externalId;
@@ -200,6 +205,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/seasons",
+			access: "user",
 			handler: async ({ query }) => {
 				const providerId = query.providerId;
 				const externalId = query.externalId;
@@ -220,6 +226,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/genre-tiles",
+			access: "user",
 			handler: async ({ query }) => ({
 				body: { tiles: await genreTiles.list(parseMediaType(query.mediaType), nonEmpty(query.providerId)) },
 			}),
@@ -229,6 +236,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/requests",
+			access: "user",
 			handler: async ({ query, user }) => {
 				const status = isRequestStatus(query.status) ? query.status : undefined;
 				const mediaType = query.mediaType === "movie" || query.mediaType === "tv_show" ? query.mediaType : undefined;
@@ -257,6 +265,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/requests/summary",
+			access: "user",
 			handler: async ({ query, user }) => {
 				const scope = query.scope === "all" && user.role === "admin" ? "all" : "me";
 				const summary = await manager.getSummary(scope === "me" ? user.id : undefined);
@@ -270,6 +279,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/coming-soon",
+			access: "user",
 			handler: async () => {
 				if (!host.config.showDashboardSection) {
 					return { body: { enabled: false, items: [] } };
@@ -285,6 +295,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "POST",
 			path: "/requests",
+			access: "user",
 			handler: async ({ body, user }) => {
 				const input = parseCreateRequestInput(body);
 				if (!input) {
@@ -362,6 +373,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "DELETE",
 			path: "/requests/:id",
+			access: "user",
 			handler: async ({ params, user }) => {
 				const id = params.id;
 				if (!id) {

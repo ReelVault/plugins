@@ -166,6 +166,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/segments",
+			access: "user",
 			handler: async ({ query, user }) => {
 				const mediaFileId = query.mediaFileId;
 				if (!mediaFileId) {
@@ -187,6 +188,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "POST",
 			path: "/segments",
+			access: "user",
 			handler: async ({ body, user }) => {
 				const data = parseCreateSegmentRequest(body);
 				if (!data) {
@@ -275,6 +277,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "POST",
 			path: "/segments/vote",
+			access: "user",
 			handler: async ({ query, body, user }) => {
 				const segmentId = query.id;
 				const mediaFileId = query.mediaFileId;
@@ -355,6 +358,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "DELETE",
 			path: "/segments",
+			access: "user",
 			handler: async ({ query, user }) => {
 				const segmentId = query.id;
 				const mediaFileId = query.mediaFileId;

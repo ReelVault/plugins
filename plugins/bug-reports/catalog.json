@@ -1,4 +1,4 @@
 {
 	"category": "other",
-	"changelog": "1.0.3: bug reports are stored again after an invalid storage key blocked every write, failed submissions return an error status, and reopened reports clear their resolution time."
+	"changelog": "1.0.4: the plugin loads again on current servers — every route declares its access level explicitly, as the host requires. 1.0.3: bug reports are stored again after an invalid storage key blocked every write, failed submissions return an error status, and reopened reports clear their resolution time."
 }

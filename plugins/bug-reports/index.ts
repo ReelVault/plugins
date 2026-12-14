@@ -134,6 +134,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/reports",
+			access: "user",
 			handler: async ({ query, user }) => {
 				const status = parseStatusFilter(query.status);
 				const category = parseCategoryFilter(query.category);
@@ -178,6 +179,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/reports/item/:id",
+			access: "user",
 			handler: async ({ params, user }) => {
 				const id = params.id;
 				if (!id) {
@@ -206,6 +208,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "POST",
 			path: "/reports",
+			access: "user",
 			handler: async ({ body, user }) => {
 				const input = parseCreateBugReportInput(body);
 				if (!input) {
@@ -295,6 +298,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "DELETE",
 			path: "/reports/:id",
+			access: "user",
 			handler: async ({ params, user }) => {
 				const id = params.id;
 				if (!id) {

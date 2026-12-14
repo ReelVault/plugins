@@ -1,3 +1,9 @@
+# v1.0.3
+
+### Fixes
+
+- **Plugin loads again on current servers** — every HTTP route now declares its access level explicitly, as the host requires; routes without a declared level were refused at load. The trailer lookup stays available to signed-in users, and the cache statistics are now administrator-only, matching the admin panel page that shows them.
+
 # v1.0.2
 
 ### Features

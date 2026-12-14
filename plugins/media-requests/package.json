@@ -1,6 +1,6 @@
 {
 	"name": "org.reelvault.requests",
-	"version": "1.0.5",
+	"version": "1.0.6",
 	"type": "module",
 	"devDependencies": {
 		"@reelvault/sdk": "1.4.0",

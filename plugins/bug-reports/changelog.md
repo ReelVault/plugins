@@ -1,3 +1,9 @@
+# v1.0.4
+
+### Fixes
+
+- **Plugin loads again on current servers** — every HTTP route now declares its access level explicitly, as the host requires; routes without a declared level were refused at load. User routes stay available to signed-in users (each handler scopes to the caller's own reports, or the caller's own report), and the summary and manage routes stay administrator-only.
+
 # v1.0.3
 
 ### Fixes

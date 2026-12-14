@@ -23,6 +23,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/trailer",
+				access: "user",
 				query: TrailerQuery,
 				handler: async ({ query }) => {
 					const metadataId = query.metadataId ?? "";
@@ -56,6 +57,7 @@ export default definePlugin(config, {
 		await host.routes.register({
 			method: "GET",
 			path: "/stats",
+			access: "admin",
 			handler: async () => {
 				const stats = await manager.getStats();
 				return ok({

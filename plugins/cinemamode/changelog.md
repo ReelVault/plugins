@@ -1,3 +1,9 @@
+# v1.0.3
+
+### Fixes
+
+- **Plugin loads again on current servers** — the pre-roll route now declares its access level explicitly, as the host requires; a route without a declared level was refused at load. The pre-roll stays available to signed-in users during playback, and the preview diagnostics stay administrator-only.
+
 # v1.0.2
 
 ### Features

@@ -59,8 +59,11 @@ All paths are relative to `/v1/ext/org.reelvault.requests`:
 | `GET` | `/search` | `user` | Search (`query`, `mediaType`). |
 | `GET` | `/genres` | `user` | Genres (`mediaType`). |
 | `GET` | `/details` | `user` | Details (`providerId`, `externalId`, `mediaType`). |
+| `GET` | `/seasons` | `user` | One season with its episodes (`providerId`, `externalId`, `seasonNumber`). |
+| `GET` | `/genre-tiles` | `user` | Genres with a sample backdrop (`mediaType`, `providerId`). |
 | `GET` | `/requests` | `user` | List requests (filter by status, type, range). |
 | `GET` | `/requests/summary` | `user` | Request counts (`scope=me`; `scope=all` for admins). |
+| `GET` | `/coming-soon` | `user` | Approved / in-progress requests for the dashboard section. |
 | `POST` | `/requests` | `user` | New request (`title`, `mediaType`, `providerId`, `externalId`, …). |
 | `PATCH` | `/requests/:id` | `admin` | Change a request's status. |
 | `DELETE` | `/requests/:id` | `user` | Delete / cancel a request. |

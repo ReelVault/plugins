@@ -44,7 +44,9 @@ All fields have safe defaults:
 ## Route table
 
 Authenticated routes are mounted under
-`/v1/ext/org.reelvault.test.kitchen-sink/` and default to `access: "user"`.
+`/v1/ext/org.reelvault.test.kitchen-sink/`. Every route declares its
+`access` explicitly (`"user"`, `"admin"` or `"public"`) — the host refuses
+to load a route without a declared level.
 
 | Method | Path | Access | What it proves |
 |---|---|---|---|

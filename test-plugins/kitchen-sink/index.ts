@@ -333,6 +333,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/status",
+				access: "user",
 				handler: () => {
 					// Again trusted, in-process: only call the known fixture method,
 					// never hand the raw object to an untrusted boundary.
@@ -358,6 +359,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/echo",
+				access: "user",
 				body: t.Object({ message: t.String(), tags: t.Optional(t.Array(t.String())) }),
 				handler: ({ body, user }) => {
 					log("debug", "POST /echo", { userId: user.id, message: body.message });
@@ -393,6 +395,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/sse",
+				access: "user",
 				handler: () => sse(sseEvents()),
 			}),
 		);
@@ -401,6 +404,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/storage",
+				access: "user",
 				handler: async () => {
 					const state = await readStored(host.storage, STATE_KEY, StoredState);
 
@@ -413,6 +417,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/storage",
+				access: "user",
 				body: t.Object({ label: t.Optional(t.String()), updatedAt: t.Optional(t.String()) }),
 				handler: async ({ body }) => {
 					const state: StoredState = await updateStored(host.storage, STATE_KEY, StoredState, (current) => ({
@@ -430,6 +435,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/blob",
+				access: "user",
 				body: t.Object({ text: t.String(), contentType: t.Optional(t.String()) }),
 				handler: async ({ body }) => {
 					const metadata = await host.storage.putBlob(BLOB_KEY, new TextEncoder().encode(body.text), {
@@ -446,6 +452,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/blob",
+				access: "user",
 				handler: async () => {
 					const blob = await host.storage.getBlob(BLOB_KEY);
 					if (!blob) return fail(404, "kitchensink.blob_missing");
@@ -463,6 +470,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/markers",
+				access: "user",
 				body: t.Object({
 					mediaFileId: t.String(),
 					startSeconds: t.Optional(t.Number({ minimum: 0 })),
@@ -486,6 +494,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/notify",
+				access: "user",
 				body: t.Object({ message: t.Optional(t.String()) }),
 				handler: async ({ body, user }) => {
 					await host.notifications.create({
@@ -506,6 +515,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/artifacts",
+				access: "user",
 				query: t.Object({ mediaFileId: t.String() }),
 				handler: async ({ query }) => ok({ artifacts: await host.artifacts.list(query.mediaFileId) }),
 			}),
@@ -515,6 +525,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/artifact",
+				access: "user",
 				body: t.Object({ mediaFileId: t.String() }),
 				handler: async ({ body }) => {
 					const artifact = await host.artifacts.write({
@@ -546,6 +557,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/job",
+				access: "user",
 				body: t.Object({ message: t.Optional(t.String()) }),
 				handler: async ({ body }) => {
 					const handle = await host.jobs.enqueue(IDS.job, { message: body.message ?? "probe" }, { dedupeKey: IDS.job });
@@ -578,6 +590,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/room",
+				access: "user",
 				query: t.Object({ roomId: t.String() }),
 				handler: ({ query }) => ok({ roomId: query.roomId, members: roomMembers(query.roomId) }),
 			}),
@@ -587,6 +600,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/room/join",
+				access: "user",
 				body: t.Object({ roomId: t.String(), userId: t.String(), profileId: t.Optional(t.String()) }),
 				handler: ({ body }) => {
 					const room = openRoom(body.roomId);
@@ -604,6 +618,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/room/send",
+				access: "user",
 				body: t.Object({ roomId: t.String(), message: t.String() }),
 				handler: ({ body }) => {
 					openRoom(body.roomId).send(ROOM_PING, { message: body.message });
@@ -621,6 +636,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/access",
+				access: "user",
 				body: t.Object({ userId: t.String(), mediaFileId: t.Optional(t.String()) }),
 				handler: async ({ body, user }) => {
 					const context: PluginAccessContext = {
@@ -652,6 +668,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/playback",
+				access: "user",
 				body: t.Object({ mediaFileId: t.String(), sessionId: t.Optional(t.String()) }),
 				handler: async ({ body, user }) => {
 					if (!host.playback) return fail(503, "kitchensink.playback_unavailable");
@@ -672,6 +689,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/metadata",
+				access: "user",
 				query: t.Object({ metadataId: t.String() }),
 				handler: async ({ query }) => {
 					const item = await host.metadata.get(query.metadataId);
@@ -686,6 +704,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/revision",
+				access: "user",
 				query: t.Object({ mediaFileId: t.String() }),
 				handler: async ({ query }) => {
 					const revision = await host.media.getRevision(query.mediaFileId);
@@ -700,6 +719,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/frame",
+				access: "user",
 				query: t.Object({
 					mediaFileId: t.String(),
 					timeMs: t.Optional(t.String()),
@@ -735,6 +755,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/analyzer",
+				access: "user",
 				handler: async () => {
 					const active = installedAnalyzer;
 					if (!active) return fail(503, "kitchensink.analyzer_missing");
@@ -756,6 +777,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/search",
+				access: "user",
 				query: t.Object({ query: t.String() }),
 				handler: ({ query }) => {
 					log("debug", "GET /search", { query: query.query });
@@ -780,6 +802,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/pre-roll",
+				access: "user",
 				query: t.Object({ mediaFileId: t.String() }),
 				handler: ({ query }) => {
 					log("debug", "GET /pre-roll", { mediaFileId: query.mediaFileId });

@@ -28,8 +28,9 @@ A symlink is convenient during development, but remember that the host reads
 
 ## HTTP endpoints
 
-All routes are mounted under `/v1/ext/org.reelvault.test.plugin-probe/`
-and require an authenticated user.
+All routes are mounted under `/v1/ext/org.reelvault.test.plugin-probe/`,
+declare `access: "user"` explicitly (the host refuses routes without a
+declared level), and require an authenticated user.
 
 | Method | Path | Description |
 |---|---|---|

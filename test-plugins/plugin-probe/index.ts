@@ -232,6 +232,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/status",
+				access: "user",
 				handler: () => ok(summary()),
 			}),
 		);
@@ -240,6 +241,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/echo",
+				access: "user",
 				body: t.Unknown(),
 				handler: ({ body, user }) => {
 					log("debug", "POST /echo", { userId: user.id });
@@ -252,6 +254,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/storage",
+				access: "user",
 				handler: async () => {
 					const state = await readStored(host.storage, STORAGE_KEY, StoredState);
 
@@ -264,6 +267,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/storage",
+				access: "user",
 				body: t.Object({ label: t.Optional(t.String()) }),
 				handler: async ({ body }) => {
 					const state = await updateStored(host.storage, STORAGE_KEY, StoredState, (current) =>
@@ -279,6 +283,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/notify",
+				access: "user",
 				body: t.Object({ message: t.Optional(t.String()) }),
 				handler: async ({ body, user }) => {
 					log("debug", "POST /notify", { userId: user.id, profileId: user.profileId });
@@ -300,6 +305,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/markers",
+				access: "user",
 				body: t.Object({
 					mediaFileId: t.String(),
 					startSeconds: t.Optional(t.Number({ minimum: 0 })),
@@ -323,6 +329,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/realtime",
+				access: "user",
 				body: t.Object({ message: t.Optional(t.String()), broadcast: t.Optional(t.Boolean()) }),
 				handler: ({ body, user }) => {
 					const payload = { source: "plugin-probe", message: body.message ?? "probe ping", at: new Date().toISOString() };
@@ -353,6 +360,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/job",
+				access: "user",
 				body: t.Object({ message: t.Optional(t.String()) }),
 				handler: async ({ body }) => {
 					const handle = await host.jobs.enqueue(JOB_NAME, { message: body.message ?? "probe" }, { dedupeKey: JOB_NAME });
