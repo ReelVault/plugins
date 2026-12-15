@@ -1,5 +1,11 @@
 /** Manifest v1/v2 checks. Codes and messages are stable output, not internal details. */
-import { PLUGIN_CAPABILITY_SET, PLUGIN_CSP_DIRECTIVE_SET } from "@reelvault/sdk/plugin";
+import {
+	PLUGIN_CAPABILITY_SET,
+	PLUGIN_CSP_DIRECTIVE_SET,
+	PLUGIN_PROVIDER_KINDS,
+	PLUGIN_ROUTE_ACCESS_LEVEL_SET,
+	SERVICE_ID_PATTERN,
+} from "@reelvault/sdk/plugin";
 import {
 	type AddDiagnostic,
 	display,
@@ -16,16 +22,12 @@ import {
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const OPERATION_ID_PATTERN = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)*$/;
-// Mirrors SERVICE_ID_PATTERN from @reelvault/sdk/plugin; service contracts allow
-// internal hyphens, unlike operation ids.
-const SERVICE_ID_PATTERN = /^[a-z](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z](?:[a-z0-9-]*[a-z0-9])?)*$/;
 const CHECKSUM_PATTERN = /^sha256-[a-f0-9]{64}$/;
 const SIGNATURE_PATTERN = /^[A-Za-z0-9_-]{32,512}$/;
 const HOST_NAME_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
 const FIELD_ROOT_PATTERN = /[.[]/;
 const HOST_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"]);
-const PROVIDER_KINDS: ReadonlySet<string> = new Set(["metadata", "subtitle", "analyzer", "search", "discovery", "auth", "notification"]);
-const ROUTE_ACCESS: ReadonlySet<string> = new Set(["public", "user", "admin"]);
+const PROVIDER_KINDS: ReadonlySet<string> = new Set(PLUGIN_PROVIDER_KINDS);
 const PHASES: readonly string[] = ["before", "around", "after"];
 const QUOTA_MAX: Readonly<Record<string, number>> = {
 	storageBytes: 1024 * 1024 * 1024,
@@ -354,7 +356,7 @@ function checkRoutes(value: unknown, ctx: Context): void {
 	contributionEntry(value, "contributes.routes", ctx, (entry, field) => {
 		if (!(nonEmptyString(entry.method) && nonEmptyString(entry.path) && entry.path.startsWith("/")))
 			addContributionError(`${field} has an invalid method or path`, field, ctx);
-		if (typeof entry.access !== "string" || !ROUTE_ACCESS.has(entry.access))
+		if (typeof entry.access !== "string" || !PLUGIN_ROUTE_ACCESS_LEVEL_SET.has(entry.access))
 			addContributionError(`${field}.access must be public, user or admin`, `${field}.access`, ctx);
 		const key = `${typeof entry.method === "string" ? entry.method.toUpperCase() : display(entry.method)}:${display(entry.path)}`;
 		if (seen.has(key)) addContributionError(`${field} is registered more than once`, field, ctx);
