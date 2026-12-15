@@ -5,7 +5,8 @@
  * its stable rule ids to checker diagnostic codes/messages, and adds the
  * author-only stricter checks the server does not enforce (semantic plugin
  * version, HTTP method vocabulary, no `..` entry segments, duplicate
- * contributed services).
+ * contributed services), plus the route path grammar and shape conflicts the
+ * SDK manifest rules only check weakly (non-empty, leading `/`).
  */
 import {
 	type ManifestIssue,
@@ -14,6 +15,9 @@ import {
 	PLUGIN_MANIFEST_MAX_ID_LENGTH,
 	PLUGIN_OPERATION_PHASE_LIST,
 	PLUGIN_PROVIDER_KINDS,
+	type PluginRoutePathSegment,
+	parsePluginRoutePath,
+	pluginRouteSegmentsConflict,
 	validateManifestDocument,
 } from "@reelvault/sdk/plugin";
 import {
@@ -188,18 +192,7 @@ function checkStricterAuthorRules(m: Record<string, unknown>, contributes: Recor
 	if (nonEmptyString(contributes.ui) && contributes.ui.startsWith("./") && !isRelativeEntry(contributes.ui))
 		contributionError("contributes.ui must be a relative path starting with './'", "contributes.ui", ctx);
 
-	if (isArray(contributes.routes)) {
-		for (let index = 0; index < contributes.routes.length; index += 1) {
-			const entry = contributes.routes[index];
-			if (!isRecord(entry)) continue;
-			if (nonEmptyString(entry.method) && !PLUGIN_HTTP_METHOD_SET.has(entry.method))
-				contributionError(
-					`contributes.routes[${index}].method must be one of ${PLUGIN_HTTP_METHODS.join(", ")}`,
-					`contributes.routes[${index}].method`,
-					ctx,
-				);
-		}
-	}
+	if (isArray(contributes.routes)) checkRouteContributions(contributes.routes, ctx);
 
 	if (isArray(contributes.services)) {
 		const seen = new Set<string>();
@@ -210,6 +203,38 @@ function checkStricterAuthorRules(m: Record<string, unknown>, contributes: Recor
 			if (seen.has(display(entry.id))) contributionError(`${field} repeats a service id`, field, ctx);
 			seen.add(display(entry.id));
 		}
+	}
+}
+
+/** Route method vocabulary, production path grammar, and same-method shape conflicts for contributed routes. */
+function checkRouteContributions(routes: readonly unknown[], ctx: Context): void {
+	const seenRoutes: Array<{ method: string; path: string; segments: readonly PluginRoutePathSegment[] }> = [];
+	for (let index = 0; index < routes.length; index += 1) {
+		const entry = routes[index];
+		if (!isRecord(entry)) continue;
+		const field = `contributes.routes[${index}]`;
+		const method = entry.method;
+		if (nonEmptyString(method) && !PLUGIN_HTTP_METHOD_SET.has(method))
+			contributionError(`${field}.method must be one of ${PLUGIN_HTTP_METHODS.join(", ")}`, `${field}.method`, ctx);
+
+		// Paths the SDK rule already refused (empty, non-string, no leading
+		// '/') are reported there; grammar beyond that weak check is this
+		// pass's job, with the shared production refusal message.
+		const routePath = entry.path;
+		if (!(nonEmptyString(routePath) && routePath.startsWith("/"))) continue;
+		const parsed = parsePluginRoutePath(routePath);
+		if (!parsed.ok) {
+			contributionError(`${field}.path is invalid: ${parsed.refusal.message}`, `${field}.path`, ctx);
+			continue;
+		}
+		if (!(nonEmptyString(method) && PLUGIN_HTTP_METHOD_SET.has(method))) continue;
+
+		// Exact duplicates are already reported by the SDK duplicate rule;
+		// only same-method shape conflicts remain for this pass.
+		const exactDuplicate = seenRoutes.some((seen) => seen.method === method && seen.path === routePath);
+		if (!exactDuplicate && seenRoutes.some((seen) => seen.method === method && pluginRouteSegmentsConflict(seen.segments, parsed.segments)))
+			contributionError(`${field} conflicts with an existing route: ${method} ${routePath}`, field, ctx);
+		seenRoutes.push({ method, path: routePath, segments: parsed.segments });
 	}
 }
 

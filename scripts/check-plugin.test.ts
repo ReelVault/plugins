@@ -265,6 +265,120 @@ describe("check-plugin", () => {
 		expect(report.ok).toBe(false);
 	});
 
+	test("rejects contributed route paths outside the production grammar", async () => {
+		setup();
+		const invalid: Array<[string, string]> = [
+			["/items/", "Plugin HTTP route path must not end with '/'"],
+			["/items//42", "Plugin HTTP route has an invalid path segment: "],
+			["/items/:1bad", "Plugin HTTP route has an invalid parameter: :1bad"],
+			["/items/:", "Plugin HTTP route has an invalid parameter: :"],
+			["/items/:id/:id", "Plugin HTTP route has an invalid parameter: :id"],
+			["/items/café", "Plugin HTTP route has an invalid path segment: café"],
+			["/items/%20", "Plugin HTTP route has an invalid path segment: %20"],
+		];
+		write(
+			"plugin.json",
+			manifest({
+				contributes: {
+					routes: invalid.map(([path]) => ({ method: "GET", path, access: "user" })),
+				},
+			}),
+		);
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			[...TESTS_MISSING],
+			...invalid.map(([, refusal], index): [string, string] => [
+				"MANIFEST_CONTRIBUTION_INVALID",
+				`manifest contributes.routes[${index}].path is invalid: ${refusal} (contributes.routes[${index}].path)`,
+			]),
+		]);
+		expect(report.errors).toBe(invalid.length);
+		expect(report.ok).toBe(false);
+	});
+
+	test("accepts root, literal and parameter contributed route paths", async () => {
+		setup();
+		write(
+			"plugin.json",
+			manifest({
+				contributes: {
+					routes: [
+						{ method: "GET", path: "/", access: "user" },
+						{ method: "GET", path: "/items/:itemId/settings/:section_2", access: "user" },
+						{ method: "POST", path: "/items/:itemId/settings/:section_2", access: "admin" },
+						{ method: "GET", path: "/items/new", access: "public" },
+						{ method: "GET", path: "/items/old", access: "user" },
+						{ method: "DELETE", path: "/a-b_c.d/:A9", access: "user" },
+					],
+				},
+			}),
+		);
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([[...TESTS_MISSING]]);
+		expect(report.errors).toBe(0);
+	});
+
+	test("rejects an exact duplicate contributed route once, under the duplicate rule", async () => {
+		setup();
+		write(
+			"plugin.json",
+			manifest({
+				contributes: {
+					routes: [
+						{ method: "GET", path: "/items", access: "user" },
+						{ method: "GET", path: "/items", access: "admin" },
+						{ method: "POST", path: "/items", access: "user" },
+					],
+				},
+			}),
+		);
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			[...TESTS_MISSING],
+			["MANIFEST_CONTRIBUTION_INVALID", "manifest contributes.routes[1] is registered more than once (contributes.routes[1])"],
+		]);
+		expect(report.errors).toBe(1);
+	});
+
+	test("rejects contributed routes whose shapes conflict on the same method", async () => {
+		setup();
+		write(
+			"plugin.json",
+			manifest({
+				contributes: {
+					routes: [
+						{ method: "GET", path: "/items/:id", access: "user" },
+						{ method: "GET", path: "/items/new", access: "user" },
+						{ method: "POST", path: "/items/new", access: "user" },
+						{ method: "GET", path: "/things/:name", access: "user" },
+						{ method: "GET", path: "/things/:other", access: "user" },
+					],
+				},
+			}),
+		);
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			[...TESTS_MISSING],
+			[
+				"MANIFEST_CONTRIBUTION_INVALID",
+				"manifest contributes.routes[1] conflicts with an existing route: GET /items/new (contributes.routes[1])",
+			],
+			[
+				"MANIFEST_CONTRIBUTION_INVALID",
+				"manifest contributes.routes[4] conflicts with an existing route: GET /things/:other (contributes.routes[4])",
+			],
+		]);
+		expect(report.errors).toBe(2);
+	});
+
 	test("rejects a bare fetch call and suggests the host API", async () => {
 		setup();
 		write("index.ts", 'const response = await fetch("https://example.com");\n');
