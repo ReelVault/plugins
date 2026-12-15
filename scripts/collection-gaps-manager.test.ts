@@ -53,7 +53,7 @@ function createService(requested: string[] = []) {
 		externalIds: [{ providerId: "tmdb", entityType: "movie", externalId: "165" }],
 	});
 
-	return { service: new CollectionGapsService(host, CONFIG), requested };
+	return { service: new CollectionGapsService(host, CONFIG), requested, host };
 }
 
 const parts: TmdbCollectionPart[] = [
@@ -165,6 +165,25 @@ describe("collection gaps service", () => {
 		expect(first.collection.cached).toBe(false);
 		expect(second.collection.cached).toBe(true);
 		expect(requested).toEqual(["/3/collection/12"]);
+	});
+
+	test("the persistent collection cache is bounded, evicting the oldest entries", async () => {
+		const { service, host } = createService();
+		// The bound mirrored here is MAX_CACHED_COLLECTIONS in the service.
+		const bound = 100;
+		for (let index = 0; index < bound; index += 1) {
+			await host.storage.set(`collection-gaps.collection.en-US.${1000 + index}`, {
+				fetchedAt: 1_000 + index * 1_000,
+				collection: { tmdbId: 1000 + index, name: "Seeded", overview: null, posterUrl: null, backdropUrl: null, parts: [] },
+			});
+		}
+
+		await service.getGaps(COLLECTION_ID, false);
+
+		const keys = await host.storage.list("collection-gaps.collection");
+		expect(keys).toHaveLength(bound);
+		expect(keys).not.toContain("collection-gaps.collection.en-US.1000");
+		expect(keys).toContain(`collection-gaps.collection.en-US.${COLLECTION_ID}`);
 	});
 
 	test("refresh=true fetches the collection from TMDB again", async () => {

@@ -18,6 +18,10 @@ const DISCOVERY_CATEGORIES: ReadonlySet<string> = new Set([
 	"similar",
 ]);
 
+/** Free-text caps at parse time: past these the stored value would breach the host's 64 KiB limit (HTTP 500) instead of a clean 400. */
+const MAX_TITLE_CHARS = 500;
+const MAX_TEXT_CHARS = 5_000;
+
 function parseMediaType(value: string | undefined): ProviderMediaType {
 	return value === "tv_show" ? "tv_show" : "movie";
 }
@@ -58,7 +62,9 @@ function parseCreateRequestInput(body: unknown): CreateMediaRequestInput | null 
 	if (!isRecord(body)) return null;
 	const title = typeof body.title === "string" ? body.title : "";
 	const mediaType = body.mediaType === "movie" || body.mediaType === "tv_show" ? body.mediaType : undefined;
-	if (!(title && mediaType)) return null;
+	if (!(title && mediaType) || title.length > MAX_TITLE_CHARS) return null;
+	if (typeof body.overview === "string" && body.overview.length > MAX_TEXT_CHARS) return null;
+	if (typeof body.notes === "string" && body.notes.length > MAX_TEXT_CHARS) return null;
 
 	const year = typeof body.year === "number" && Number.isFinite(body.year) ? Math.floor(body.year) : undefined;
 	const providerId = optionalString(body, "providerId");
@@ -111,7 +117,7 @@ export default definePlugin(config, {
 		// 1. Scheduled job (Scheduled tasks)
 		await host.jobs.register({
 			title: "Media requests sync",
-			description: "media-requests-sync",
+			description: "Checks media requests against the library and marks fulfilled requests as available.",
 			triggers: [{ type: "interval", intervalMinutes: 60 }],
 			handler: async () => {
 				const result = await checker.syncAllRequests();
@@ -359,6 +365,9 @@ export default definePlugin(config, {
 					return { status: 400, body: { code: "requests.invalid_status", error: "Invalid request status." } };
 				}
 				const notes = typeof body.notes === "string" ? body.notes : undefined;
+				if (notes !== undefined && notes.length > MAX_TEXT_CHARS) {
+					return { status: 400, body: { code: "requests.invalid_request", error: "Notes are too long." } };
+				}
 
 				try {
 					const updated = await manager.updateRequestStatus(id, body.status, notes);

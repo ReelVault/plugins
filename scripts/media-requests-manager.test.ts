@@ -242,6 +242,15 @@ describe("media request manager", () => {
 		expect(await host.storage.list("media_request_")).toEqual([]);
 	});
 
+	test("marking a request that was deleted after the sync read it as available is a no-op, not a storage error", async () => {
+		const manager = new RequestsManager(createPluginTestHost(), config());
+		const request = await manager.createRequest({ title: "Race me", mediaType: "movie" }, alice);
+		await manager.deleteRequest(request.id, alice.userId);
+
+		await expect(manager.markAsAvailable(request, "meta-1")).resolves.toBeUndefined();
+		expect(await manager.getRequestById(request.id)).toBeNull();
+	});
+
 	test("coming-soon exposes only the shelf fields, never who asked or their notes", async () => {
 		const host = createPluginTestHost({
 			capabilities: {
@@ -283,5 +292,32 @@ describe("media request manager", () => {
 		expect(serialized).not.toContain("secret note");
 		expect(serialized).not.toContain("secret overview");
 		expect(serialized).not.toContain("requestedBy");
+	});
+
+	test("refuses oversized free-text fields with 400 instead of a storage error", async () => {
+		const host = createPluginTestHost({
+			capabilities: {
+				declared: ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
+				granted: ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
+			},
+			config: config({ autoApprove: true }),
+		});
+		await plugin.setup(host as unknown as Host);
+		const user = { id: "alice", role: "user", profileId: "alice-profile" };
+
+		for (const body of [
+			{ title: "x".repeat(501), mediaType: "movie" },
+			{ title: "Ok", mediaType: "movie", overview: "x".repeat(5_001) },
+			{ title: "Ok", mediaType: "movie", notes: "x".repeat(5_001) },
+		]) {
+			const response = await host.callRoute("POST", "/requests", { user, body });
+			expect(response.status, JSON.stringify(Object.keys(body))).toBe(400);
+		}
+
+		const accepted = await host.callRoute("POST", "/requests", {
+			user,
+			body: { title: "x".repeat(500), mediaType: "movie", overview: "x".repeat(5_000), notes: "x".repeat(5_000) },
+		});
+		expect(accepted.status).toBe(201);
 	});
 });

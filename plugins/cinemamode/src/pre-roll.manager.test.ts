@@ -99,4 +99,43 @@ describe("cinemamode pre-roll candidate selection", () => {
 		expect(providerOnly?.metadataId).toBeUndefined();
 		expect(requests.map((url) => new URL(url).pathname).toSorted()).toEqual(["/3/movie/200/videos", "/3/movie/300/videos"]);
 	});
+
+	test("an expired pre-roll cache entry is deleted on read", async () => {
+		const host = createPluginTestHost({ config: CONFIG });
+		await host.storage.set("pre_roll_file-1", {
+			cachedAt: new Date(Date.now() - 13 * 3600_000).toISOString(),
+			entries: [{ kind: "youtube", key: "old", title: "Old", trailerName: "Old trailer" }],
+		});
+		const manager = new PreRollManager(host, CONFIG);
+
+		expect(await manager.getPreRoll("file-1")).toEqual({ entries: [] });
+		expect(await host.storage.get("pre_roll_file-1")).toBeUndefined();
+	});
+
+	test("a failing pre-roll cache write does not fail playback", async () => {
+		const host = createPluginTestHost({ config: CONFIG });
+		host.setMediaFile({ id: "file-1", metadataId: "meta-source", fileName: "source.mkv", available: true });
+		host.setMetadataItem(metadataItem("meta-source", "Source Film", "100"));
+		host.setMediaFile({ id: "owned-file", metadataId: "meta-owned", fileName: "owned.mkv", available: true });
+		host.setMetadataItem(metadataItem("meta-owned", "Owned Film", "200"));
+
+		const discovered: ProviderSearchResult[] = [{ externalId: "200", title: "Owned Film", releaseDate: "2002-01-01" }];
+		Object.assign(host.providers, {
+			discover: (): Promise<ProviderDiscoveryResult> =>
+				Promise.resolve({ providerId: "tmdb", items: discovered, page: 1, totalPages: 1, totalResults: discovered.length }),
+		});
+		const requests: string[] = [];
+		Object.assign(host.http, { fetch: tmdbFetch(requests) });
+
+		// Every pre-roll cache write fails, as when the store is full.
+		const originalSet = host.storage.set.bind(host.storage);
+		host.storage.set = (key: string, value: unknown): Promise<void> =>
+			key.startsWith("pre_roll_") ? Promise.reject(new Error("storage full")) : originalSet(key, value);
+
+		const manager = new PreRollManager(host, CONFIG);
+		const response = await manager.getPreRoll("file-1");
+
+		expect(response.entries).toHaveLength(1);
+		expect(response.entries[0]?.key).toBe("trailer-200");
+	});
 });

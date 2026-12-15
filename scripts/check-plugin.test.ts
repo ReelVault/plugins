@@ -540,6 +540,31 @@ describe("check-plugin", () => {
 		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
 	});
 
+	test("checks host calls through optional-call, annotated, cast and semicolon-free alias forms", async () => {
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		for (const source of [
+			'await host.http.fetch?.("https://example.com");\n',
+			'const h = host.http;\nawait h.fetch?.("https://example.com");\n',
+			'const f = host.http.fetch;\nawait f?.("https://example.com");\n',
+			'const h: PluginHttp = host.http;\nawait h.fetch("https://example.com");\n',
+			'const h = host.http as PluginHttp;\nawait h.fetch("https://example.com");\n',
+			'const h = host.http\nawait h.fetch("https://example.com");\n',
+		]) {
+			write("index.ts", source);
+
+			const rejected = await runCheckPlugin({ dir });
+			expect(summary(rejected), source).toEqual([
+				["HOST_CAPABILITY_UNDECLARED", "host.http.fetch requires capability 'httpFetch' which is not declared in plugin.json"],
+				[...TESTS_MISSING],
+			]);
+		}
+
+		write("plugin.json", manifest({ capabilities: ["httpFetch"] }));
+		write("index.ts", 'await host.http.fetch?.("https://example.com");\n');
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
 	test("maps operation hooks to the searchHooks capability", async () => {
 		write("plugin.json", manifest({ capabilities: ["storage"] }));
 		write("package.json", JSON.stringify({ version: "1.0.0" }));

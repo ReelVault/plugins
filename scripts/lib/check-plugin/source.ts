@@ -560,7 +560,12 @@ function hostCall(tokens: TokenList, index: number): HostCall | undefined {
 
 /** Builds the call once the namespace/method and the cursor just past them are known. */
 function finishHostCall(tokens: TokenList, cursor: number, namespace: string, method: string): HostCall | undefined {
-	const openIndex = skipTypeArguments(tokens, cursor);
+	// `host.http.fetch?.(...)` and `host.http.fetch<T>?.(...)` are calls too; the lexer
+	// emits the optional-call mark as separate `?` and `.` punctuation tokens.
+	let openIndex = cursor;
+	if (isPunctuation(tokens[openIndex], "?") && isPunctuation(tokens[openIndex + 1], ".")) openIndex += 2;
+	openIndex = skipTypeArguments(tokens, openIndex);
+	if (isPunctuation(tokens[openIndex], "?") && isPunctuation(tokens[openIndex + 1], ".")) openIndex += 2;
 	if (!isPunctuation(tokens[openIndex], "(")) return undefined;
 
 	const firstArgument = tokens[openIndex + 1];
@@ -575,14 +580,21 @@ interface HostAlias {
 	readonly namespace: string;
 	/** Set when the variable holds one method, not the whole namespace. */
 	readonly method: string | undefined;
+	/** Token index of the assignment name; the alias only applies to calls after it. */
+	readonly sourceIndex: number;
 }
 
 /**
  * Lexical alias scan: `name = host.<path>` where the path ends the assignment
- * (not a call). Deliberately narrow -- destructuring (`const { http } = host`),
- * values passed through parameters or returned from helpers, and computed
- * non-literal keys are not tracked; those references stay unchecked, like any
- * other indirect access the token scan cannot resolve.
+ * (not a call), with an optional `: Type` annotation before the `=`, an
+ * optional `as Type` cast after the path, and the assignment ending at a
+ * statement boundary (`; , ) ] }` or the end of the line). Aliases are
+ * file-global after their assignment (the last assignment wins): shadowing
+ * and reassignment are not tracked. Deliberately narrow -- destructuring
+ * (`const { http } = host`), values passed through parameters or returned
+ * from helpers, and computed non-literal keys are not tracked; those
+ * references stay unchecked, like any other indirect access the token scan
+ * cannot resolve.
  */
 function hostAliases(tokens: TokenList): ReadonlyMap<string, HostAlias> {
 	const aliases = new Map<string, HostAlias>();
@@ -590,10 +602,13 @@ function hostAliases(tokens: TokenList): ReadonlyMap<string, HostAlias> {
 		const token = tokens[index];
 		if (token?.kind !== "name") continue;
 		if (isPunctuation(tokens[index - 1], ".") || isPunctuation(tokens[index - 1], "?")) continue;
-		if (!(isPunctuation(tokens[index + 1], "=") && isName(tokens[index + 2], "host"))) continue;
+
+		let cursor = index + 1;
+		if (isPunctuation(tokens[cursor], ":")) cursor = skipTypeTokens(tokens, cursor + 1);
+		if (!(isPunctuation(tokens[cursor], "=") && isName(tokens[cursor + 1], "host"))) continue;
+		cursor += 2;
 
 		const segments: string[] = [];
-		let cursor = index + 3;
 		while (segments.length < 3) {
 			const segment = readHostSegment(tokens, cursor);
 			if (segment === undefined) break;
@@ -601,44 +616,94 @@ function hostAliases(tokens: TokenList): ReadonlyMap<string, HostAlias> {
 			cursor = segment.next;
 		}
 		if (segments.length === 0) continue;
+		if (isName(tokens[cursor], "as")) cursor = skipTypeTokens(tokens, cursor + 1);
 		// Only a completed assignment counts: a call, a longer path, or a type
 		// argument list belongs to a different expression.
-		const terminator = tokens[cursor];
-		if (
-			terminator !== undefined &&
-			!(
-				isPunctuation(terminator, ";") ||
-				isPunctuation(terminator, ",") ||
-				isPunctuation(terminator, ")") ||
-				isPunctuation(terminator, "]") ||
-				isPunctuation(terminator, "}")
-			)
-		)
-			continue;
+		if (!isAssignmentBoundary(tokens, cursor)) continue;
 
-		const alias = resolveHostAlias(segments);
+		const alias = resolveHostAlias(segments, index);
 		if (alias !== undefined) aliases.set(token.text, alias);
 	}
 
 	return aliases;
 }
 
-function resolveHostAlias(segments: readonly string[]): HostAlias | undefined {
+/**
+ * Skips type tokens (a `: Type` annotation or an `as Type` cast) starting at
+ * `start`; returns the first token that is not part of the type -- a
+ * statement punctuation at depth 0, or a token on a later line than its
+ * predecessor (the type ended at the line's end).
+ */
+function skipTypeTokens(tokens: TokenList, start: number): number {
+	let angle = 0;
+	let paren = 0;
+	let bracket = 0;
+	let brace = 0;
+	for (let index = start; index < tokens.length; index += 1) {
+		const token = tokens[index];
+		if (token === undefined) return tokens.length;
+		if (isPunctuation(token, "=") && isPunctuation(tokens[index + 1], ">")) {
+			index += 1;
+			continue;
+		}
+		if (angle + paren + bracket + brace === 0) {
+			if (
+				isPunctuation(token, "=") ||
+				isPunctuation(token, ";") ||
+				isPunctuation(token, ",") ||
+				isPunctuation(token, ")") ||
+				isPunctuation(token, "]") ||
+				isPunctuation(token, "}")
+			)
+				return index;
+			if (index > start && token.line > (tokens[index - 1]?.line ?? token.line)) return index;
+		}
+		if (isPunctuation(token, "<")) angle += 1;
+		else if (isPunctuation(token, ">")) angle = Math.max(0, angle - 1);
+		else if (isPunctuation(token, "(")) paren += 1;
+		else if (isPunctuation(token, ")")) paren = Math.max(0, paren - 1);
+		else if (isPunctuation(token, "[")) bracket += 1;
+		else if (isPunctuation(token, "]")) bracket = Math.max(0, bracket - 1);
+		else if (isPunctuation(token, "{")) brace += 1;
+		else if (isPunctuation(token, "}")) brace = Math.max(0, brace - 1);
+	}
+
+	return tokens.length;
+}
+
+/** True when the token at `end` closes the assignment: `; , ) ] }`, EOF, or a new statement starting on a later line. */
+function isAssignmentBoundary(tokens: TokenList, end: number): boolean {
+	const terminator = tokens[end];
+	if (terminator === undefined) return true;
+	if (
+		isPunctuation(terminator, ";") ||
+		isPunctuation(terminator, ",") ||
+		isPunctuation(terminator, ")") ||
+		isPunctuation(terminator, "]") ||
+		isPunctuation(terminator, "}")
+	)
+		return true;
+	if (terminator.kind === "punct") return false;
+
+	return terminator.line > (tokens[end - 1]?.line ?? terminator.line);
+}
+
+function resolveHostAlias(segments: readonly string[], sourceIndex: number): HostAlias | undefined {
 	// The length guards make every destructured segment present.
 	if (segments.length === 1) {
 		const [first] = segments;
-		return { namespace: first, method: undefined };
+		return { namespace: first, method: undefined, sourceIndex };
 	}
 	if (segments.length === 2) {
 		const [first, second] = segments;
-		if (Object.hasOwn(HOST_CAPABILITIES, `${first}.${second}`)) return { namespace: `${first}.${second}`, method: undefined };
+		if (Object.hasOwn(HOST_CAPABILITIES, `${first}.${second}`)) return { namespace: `${first}.${second}`, method: undefined, sourceIndex };
 
-		return { namespace: first, method: second };
+		return { namespace: first, method: second, sourceIndex };
 	}
 	if (segments.length === 3) {
 		const [first, second, third] = segments;
 
-		return { namespace: `${first}.${second}`, method: third };
+		return { namespace: `${first}.${second}`, method: third, sourceIndex };
 	}
 
 	return undefined;
@@ -650,7 +715,7 @@ function aliasCall(tokens: TokenList, index: number, aliases: ReadonlyMap<string
 	if (token?.kind !== "name") return undefined;
 	if (isPunctuation(tokens[index - 1], ".") || isPunctuation(tokens[index - 1], "?")) return undefined;
 	const alias = aliases.get(token.text);
-	if (alias === undefined) return undefined;
+	if (alias === undefined || index <= alias.sourceIndex) return undefined;
 
 	if (alias.method !== undefined) return finishHostCall(tokens, index + 1, alias.namespace, alias.method);
 

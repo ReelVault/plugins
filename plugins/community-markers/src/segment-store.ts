@@ -243,6 +243,8 @@ export class SegmentStore {
 		const seenKeys = new Set(parseKeyList(await this.host.storage.get(fileKey)));
 		const pending: Array<{ key: string; segment: SegmentSubmission }> = [];
 		const pendingKeys = new Set<string>();
+		// Keys whose segment already lives in the index under this key: migrated by an earlier pass.
+		const alreadyIndexedKeys = new Set<string>();
 		let complete = true;
 		for (const candidate of stored) {
 			if (!isSegmentSubmission(candidate) || candidate.mediaFileId !== mediaFileId) {
@@ -253,7 +255,10 @@ export class SegmentStore {
 			if (pendingKeys.has(key)) continue;
 			if (seenKeys.has(key)) {
 				const existing = await this.host.storage.get(key);
-				if (isSegmentSubmission(existing) && existing.mediaFileId === mediaFileId) continue;
+				if (isSegmentSubmission(existing) && existing.mediaFileId === mediaFileId) {
+					alreadyIndexedKeys.add(key);
+					continue;
+				}
 				pendingKeys.add(key);
 				pending.push({ key, segment: candidate });
 				continue;
@@ -313,9 +318,19 @@ export class SegmentStore {
 		}
 
 		if (!complete) {
+			// Rewrite the legacy value to only the entries this pass could not migrate. Keeping the
+			// migrated snapshot in it would re-migrate those segments on a later pass, resurrecting
+			// ones deleted in the meantime; entries dropped here are already indexed (accepted above
+			// or indexed by an earlier pass), so nothing live is lost.
+			const retained = stored.filter((candidate) => {
+				if (!isSegmentSubmission(candidate) || candidate.mediaFileId !== mediaFileId) return true;
+				const key = segmentKeyFor(candidate.createdAt, candidate.id);
+				return !(acceptedKeys.has(key) || alreadyIndexedKeys.has(key));
+			});
+			if (retained.length < stored.length) await this.host.storage.set(legacyKey, retained);
 			this.warnLegacyOnce(mediaFileId, "Keeping legacy segments that could not be fully migrated", {
 				mediaFileId,
-				entries: stored.length,
+				entries: retained.length,
 				migrated: acceptedKeys.size,
 			});
 			return;

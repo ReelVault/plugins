@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
 import type { BugReportsConfig } from "../plugins/bug-reports/config";
 import plugin from "../plugins/bug-reports/index";
@@ -49,6 +49,47 @@ describe("bug report storage", () => {
 		expect((await manager.getReportById("r1"))?.title).toBe("Report r1");
 		expect(await host.storage.get("bug_reports_list")).toBeUndefined();
 		expect(await host.storage.get("bug_report_r1")).toBeDefined();
+	});
+
+	test("migrates valid legacy reports when another entry is malformed, deep-validates entries and shrinks the legacy value", async () => {
+		const host = createPluginTestHost();
+		await host.storage.set("bug_reports_list", [
+			legacyReport("r1", "2024-01-01T00:00:00.000Z"),
+			{ id: "x" },
+			legacyReport("r2", "2024-01-02T00:00:00.000Z"),
+		]);
+		const warn = spyOn(host.logger, "warn");
+		const manager = new ReportsManager(host, config);
+
+		// The {id:"x"} entry used to pass the shallow guard and crash the user-scoped/search filters.
+		expect((await manager.listReports({ userId: "alice", search: "report" })).map((report) => report.id)).toEqual(["r2", "r1"]);
+		expect(await host.storage.get("bug_reports_list")).toEqual([{ id: "x" }]);
+		expect(await host.storage.get("bug_report_r1")).toBeDefined();
+		expect(warn).toHaveBeenCalledTimes(1);
+
+		await manager.getAllReports();
+		expect(warn).toHaveBeenCalledTimes(1);
+	});
+
+	test("a restart after a partial legacy migration does not replay the snapshot over newer writes", async () => {
+		const host = createPluginTestHost();
+		await host.storage.set("bug_reports_list", [
+			legacyReport("r1", "2024-01-01T00:00:00.000Z"),
+			{ id: "x" },
+			legacyReport("r2", "2024-01-02T00:00:00.000Z"),
+		]);
+		const manager = new ReportsManager(host, config);
+		expect((await manager.getAllReports()).map((report) => report.id)).toEqual(["r1", "r2"]);
+		await manager.updateReport("r1", { status: "resolved" });
+		await manager.deleteReport("r2", "alice");
+
+		const warn = spyOn(host.logger, "warn");
+		const restarted = new ReportsManager(host, config);
+
+		expect((await restarted.getReportById("r1"))?.status).toBe("resolved");
+		expect(await restarted.getReportById("r2")).toBeNull();
+		expect(await host.storage.get("bug_reports_list")).toEqual([{ id: "x" }]);
+		expect(warn).not.toHaveBeenCalled();
 	});
 
 	test("refuses a new report once the user has the maximum of open ones", async () => {
@@ -157,5 +198,35 @@ describe("bug report storage", () => {
 		const reopened = await manager.updateReport(report.id, { status: "open" });
 
 		expect(reopened.resolvedAt).toBeUndefined();
+	});
+
+	test("refuses oversized free-text fields with 400 and notifies admins in English", async () => {
+		const host = createPluginTestHost({
+			capabilities: {
+				declared: ["httpRoute", "storage", "jobs", "notification"],
+				granted: ["httpRoute", "storage", "jobs", "notification"],
+			},
+			config,
+		});
+		await plugin.setup(host as unknown as Host);
+		const user = { id: "alice", role: "user", profileId: "alice-profile" };
+
+		for (const body of [
+			{ title: "x".repeat(501) },
+			{ title: "Ok", description: "x".repeat(2_001) },
+			{ title: "Ok", pageUrl: "x".repeat(2_049) },
+			{ title: "Ok", mediaTitle: "x".repeat(501) },
+		]) {
+			const response = await host.callRoute("POST", "/reports", { user, body });
+			expect(response.status, JSON.stringify(Object.keys(body))).toBe(400);
+		}
+
+		const accepted = await host.callRoute("POST", "/reports", {
+			user,
+			body: { title: "x".repeat(500), description: "x".repeat(2_000), pageUrl: "x".repeat(2_048), mediaTitle: "x".repeat(500) },
+		});
+		expect(accepted.status).toBe(201);
+		expect(host.createdAdminNotifications).toHaveLength(1);
+		expect(host.createdAdminNotifications[0]?.message).toBe("Category: general, Priority: medium");
 	});
 });

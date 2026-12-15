@@ -339,11 +339,39 @@ export class ReportsManager {
 	private async migrateLegacyList(): Promise<void> {
 		try {
 			const legacy = await this.host.storage.get(LEGACY_LIST_KEY);
-			if (!isBugReportArray(legacy)) return;
+			if (legacy === undefined) return;
+			if (!Array.isArray(legacy)) {
+				this.host.logger.warn("Keeping invalid legacy bug report storage", { key: LEGACY_LIST_KEY });
+				return;
+			}
 
-			for (const report of legacy) await this.host.storage.set(this.reportKey(report.id), report);
-			const legacyIds = legacy.map((report) => report.id);
-			await this.host.storage.update(INDEX_KEY, (current) => mergeIds(current, legacyIds));
+			// One malformed entry must not hide the valid ones: move what validates, then rewrite the
+			// legacy value to hold only the malformed entries. Keeping the migrated snapshot in it would
+			// replay it on every restart, reverting newer writes and resurrecting deleted reports.
+			const valid: BugReport[] = [];
+			const malformed: unknown[] = [];
+			for (const item of legacy) {
+				if (isBugReport(item)) valid.push(item);
+				else malformed.push(item);
+			}
+
+			for (const report of valid) await this.host.storage.set(this.reportKey(report.id), report);
+			if (valid.length > 0) {
+				const legacyIds = valid.map((report) => report.id);
+				await this.host.storage.update(INDEX_KEY, (current) => mergeIds(current, legacyIds));
+			}
+			if (malformed.length > 0) {
+				// A value holding only malformed entries was already shrunk (and reported) by an earlier
+				// run: leave it untouched and stay silent instead of rewriting and warning on every restart.
+				if (valid.length > 0) {
+					this.host.logger.warn(
+						"Skipped malformed legacy bug reports during migration; keeping only the malformed entries in the legacy value",
+						{ malformedCount: malformed.length },
+					);
+					await this.host.storage.set(LEGACY_LIST_KEY, malformed);
+				}
+				return;
+			}
 			await this.host.storage.delete(LEGACY_LIST_KEY);
 		} catch (error) {
 			this.migration = undefined;
@@ -352,12 +380,44 @@ export class ReportsManager {
 	}
 }
 
-function isBugReport(value: unknown): value is BugReport {
-	return typeof value === "object" && value !== null && "id" in value && typeof value.id === "string";
+const REPORT_CATEGORIES: ReadonlySet<string> = new Set(["playback", "metadata", "subtitles", "ui", "performance", "general", "other"]);
+const REPORT_SEVERITIES: ReadonlySet<string> = new Set(["low", "medium", "high", "critical"]);
+const REPORT_STATUSES: ReadonlySet<string> = new Set(["open", "in_progress", "resolved", "closed", "rejected"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isBugReportArray(value: unknown): value is BugReport[] {
-	return Array.isArray(value) && value.every((item) => isBugReport(item));
+function isOptionalString(value: unknown): boolean {
+	return value === undefined || typeof value === "string";
+}
+
+/**
+ * Deep enough for every field the manager dereferences (`reportedBy.userId`, the
+ * search fields, the summary buckets): a shallow `{id}` entry must be dropped as
+ * malformed instead of crashing the user-scoped list.
+ */
+function isBugReport(value: unknown): value is BugReport {
+	if (!isRecord(value)) return false;
+	if (!(typeof value.id === "string" && value.id !== "")) return false;
+	if (typeof value.title !== "string" || typeof value.description !== "string") return false;
+	if (typeof value.category !== "string" || !REPORT_CATEGORIES.has(value.category)) return false;
+	if (typeof value.severity !== "string" || !REPORT_SEVERITIES.has(value.severity)) return false;
+	if (typeof value.status !== "string" || !REPORT_STATUSES.has(value.status)) return false;
+	if (typeof value.createdAt !== "string" || typeof value.updatedAt !== "string") return false;
+	if (!isRecord(value.reportedBy) || typeof value.reportedBy.userId !== "string" || value.reportedBy.userId === "") return false;
+	if (!(isOptionalString(value.reportedBy.profileId) && isOptionalString(value.reportedBy.role))) return false;
+	for (const key of ["pageUrl", "mediaId", "mediaTitle", "logs", "adminNotes", "resolvedAt"] as const) {
+		if (!isOptionalString(value[key])) return false;
+	}
+	if (value.deviceInfo !== undefined) {
+		if (!isRecord(value.deviceInfo)) return false;
+		for (const key of ["browser", "os", "screenResolution", "language", "userAgent"] as const) {
+			if (!isOptionalString(value.deviceInfo[key])) return false;
+		}
+	}
+
+	return true;
 }
 
 function isStringArray(value: unknown): value is string[] {

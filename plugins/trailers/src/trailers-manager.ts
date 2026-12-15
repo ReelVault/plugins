@@ -279,7 +279,10 @@ export class TrailersManager {
 	 */
 	private async readCounts(): Promise<TrailerCounts> {
 		const stored = await this.host.storage.get(COUNTS_KEY);
-		if (isTrailerCounts(stored)) return stored;
+		if (isTrailerCounts(stored)) {
+			await this.sweepLegacyIndex();
+			return stored;
+		}
 
 		let counts: TrailerCounts = { moviesCount: 0, showsCount: 0, cachedCount: 0 };
 		for (const key of await this.host.storage.list("trailer_meta_")) {
@@ -287,7 +290,14 @@ export class TrailersManager {
 			if (isTrailerInfo(item)) counts = countTrailer(counts, item.mediaType);
 		}
 		await this.host.storage.set(COUNTS_KEY, counts);
-		await this.host.storage.delete(LEGACY_INDEX_KEY);
+		await this.sweepLegacyIndex();
 		return counts;
+	}
+
+	/** Drops the pre-counts index whenever it is still around; one existence check, then nothing. */
+	private async sweepLegacyIndex(): Promise<void> {
+		if ((await this.host.storage.get(LEGACY_INDEX_KEY)) !== undefined) {
+			await this.host.storage.delete(LEGACY_INDEX_KEY);
+		}
 	}
 }

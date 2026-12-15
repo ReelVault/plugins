@@ -10,6 +10,11 @@ import type {
 	UpdateBugReportInput,
 } from "./types";
 
+/** Free-text caps at parse time: past these the stored value would breach the host's 64 KiB limit (HTTP 500) instead of a clean 400. Description is tighter because a report also keeps up to 16k log characters. */
+const MAX_TITLE_CHARS = 500;
+const MAX_TEXT_CHARS = 2_000;
+const MAX_URL_CHARS = 2_048;
+
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -73,7 +78,10 @@ function parseCreateBugReportInput(body: unknown): CreateBugReportInput | null {
 	if (!isRecord(body)) return null;
 
 	const title = typeof body.title === "string" ? body.title.trim() : "";
-	if (!title) return null;
+	if (!title || title.length > MAX_TITLE_CHARS) return null;
+	if (typeof body.description === "string" && body.description.length > MAX_TEXT_CHARS) return null;
+	if (typeof body.pageUrl === "string" && body.pageUrl.length > MAX_URL_CHARS) return null;
+	if (typeof body.mediaTitle === "string" && body.mediaTitle.length > MAX_TITLE_CHARS) return null;
 
 	const description = optionalString(body, "description");
 	const category = isBugReportCategory(body.category) ? body.category : undefined;
@@ -99,6 +107,8 @@ function parseCreateBugReportInput(body: unknown): CreateBugReportInput | null {
 
 function parseUpdateBugReportInput(body: unknown): UpdateBugReportInput | null {
 	if (!isRecord(body)) return null;
+
+	if (typeof body.adminNotes === "string" && body.adminNotes.length > MAX_TEXT_CHARS) return null;
 
 	const update: UpdateBugReportInput = {};
 	if (isBugReportStatus(body.status)) update.status = body.status;
@@ -234,7 +244,7 @@ export default definePlugin(config, {
 							await host.notifications.createForAdmins({
 								type: "bug-report",
 								title: `New bug report: ${report.title}`,
-								message: `Kategoria: ${report.category}, Priorytet: ${report.severity}`,
+								message: `Category: ${report.category}, Priority: ${report.severity}`,
 								data: { reportId: report.id },
 							});
 						} catch {

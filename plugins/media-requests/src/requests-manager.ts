@@ -205,14 +205,18 @@ export class RequestsManager {
 		const fulfilled = await this.serialize(async () => {
 			await this.ensureMigrated();
 			let outcome: MediaRequest | undefined;
-			await this.host.storage.update(this.requestKey(request.id), (current) => {
-				if (!isMediaRequest(current) || current.status === "available") return current;
+			// The sync read this request earlier; it may have been deleted since. Updating a missing
+			// key would hand `undefined` back to the host, which rejects non-serializable results.
+			if ((await this.readRequest(request.id)) !== undefined) {
+				await this.host.storage.update(this.requestKey(request.id), (current) => {
+					if (!isMediaRequest(current) || current.status === "available") return current;
 
-				const availableAt = new Date().toISOString();
-				outcome = { ...current, status: "available", availableAt, updatedAt: availableAt, matchedMetadataId: metadataId };
+					const availableAt = new Date().toISOString();
+					outcome = { ...current, status: "available", availableAt, updatedAt: availableAt, matchedMetadataId: metadataId };
 
-				return outcome;
-			});
+					return outcome;
+				});
+			}
 
 			return outcome;
 		});

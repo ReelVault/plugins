@@ -5,6 +5,8 @@ import { isTmdbCollection, TmdbCollectionsClient } from "./tmdb-collections.clie
 const MS_PER_HOUR = 3_600_000;
 // Storage keys only allow letters, digits, dot, underscore and dash.
 const CACHE_PREFIX = "collection-gaps.collection";
+/** Most collections kept in persistent storage (one key per language + collection); oldest are evicted past this. */
+export const MAX_CACHED_COLLECTIONS = 100;
 
 /** The TMDB settings the collection lookups use, read from the plugin config. */
 export interface CollectionGapsConfig {
@@ -143,6 +145,33 @@ export class CollectionGapsService {
 			await this.host.storage.set(key, entry);
 		} catch (error) {
 			this.host.logger.warn("Collection Gaps: cache write failed", { key, error });
+			return;
+		}
+		await this.trimCache();
+	}
+
+	/**
+	 * Bounds the persistent cache: past MAX_CACHED_COLLECTIONS, the oldest entries
+	 * (by fetch time; unreadable ones first) are evicted. Runs on writes only, and
+	 * only reads every entry when the bound is actually exceeded.
+	 */
+	private async trimCache(): Promise<void> {
+		try {
+			const keys = await this.host.storage.list(CACHE_PREFIX);
+			if (keys.length <= MAX_CACHED_COLLECTIONS) return;
+
+			const stamped: Array<{ key: string; fetchedAt: number }> = [];
+			for (const candidate of keys) {
+				const value: unknown = await this.host.storage.get(candidate);
+				const fetchedAt = isRecord(value) && typeof value.fetchedAt === "number" && Number.isFinite(value.fetchedAt) ? value.fetchedAt : -1;
+				stamped.push({ key: candidate, fetchedAt });
+			}
+			stamped.sort((a, b) => a.fetchedAt - b.fetchedAt);
+			for (const { key: evicted } of stamped.slice(0, keys.length - MAX_CACHED_COLLECTIONS)) {
+				await this.host.storage.delete(evicted);
+			}
+		} catch (error) {
+			this.host.logger.warn("Collection Gaps: cache trim failed", { error });
 		}
 	}
 

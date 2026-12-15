@@ -445,7 +445,7 @@ describe("community markers admin pagination", () => {
 		expect(warn).toHaveBeenCalled();
 	});
 
-	test("migrates valid legacy entries but retains the legacy key when any entry is invalid", async () => {
+	test("migrates valid legacy entries but shrinks the legacy key to the invalid entry when any entry is invalid", async () => {
 		const service = await startService();
 		const legacyValue = [legacySegment("legacy-valid"), { id: "legacy-invalid" }];
 		await service.host.storage.set(`media_segments_${FILE}`, legacyValue);
@@ -455,8 +455,23 @@ describe("community markers admin pagination", () => {
 
 		expect(listed.status).toBe(200);
 		expect((listed.body as SegmentBody[]).map((segment) => segment.id)).toEqual(["legacy-valid"]);
-		expect(await service.host.storage.get(`media_segments_${FILE}`)).toEqual(legacyValue);
+		expect(await service.host.storage.get(`media_segments_${FILE}`)).toEqual([{ id: "legacy-invalid" }]);
 		expect(warn).toHaveBeenCalled();
+	});
+
+	test("a deleted migrated legacy segment is not resurrected by a retained legacy value", async () => {
+		const service = await startService();
+		await service.host.storage.set(`media_segments_${FILE}`, [legacySegment("legacy-valid"), { id: "legacy-invalid" }]);
+
+		const listed = await call(service, "GET", "/segments", { user: VIEWER, query: { mediaFileId: FILE } });
+		expect((listed.body as SegmentBody[]).map((segment) => segment.id)).toEqual(["legacy-valid"]);
+
+		const deleted = await call(service, "DELETE", "/segments", { user: AUTHOR, query: { id: "legacy-valid", mediaFileId: FILE } });
+		expect(deleted.status).toBe(200);
+
+		const afterDelete = await call(service, "GET", "/segments", { user: VIEWER, query: { mediaFileId: FILE } });
+		expect((afterDelete.body as SegmentBody[]).map((segment) => segment.id)).toEqual([]);
+		expect(await service.host.storage.get(`media_segments_${FILE}`)).toEqual([{ id: "legacy-invalid" }]);
 	});
 
 	test("compacts dangling file-index keys so creating a segment keeps both old and new entries", async () => {

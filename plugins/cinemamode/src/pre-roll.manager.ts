@@ -66,17 +66,31 @@ export class PreRollManager {
 		// An empty selection is usually a transient state (library not scanned yet,
 		// provider hiccup) — caching it would pin the empty queue for a full TTL.
 		if (entries.length > 0) {
-			await this.host.storage.set(cacheKey, { cachedAt: new Date().toISOString(), entries });
+			// A full store must not fail playback start: the queue is already built, caching is best-effort.
+			try {
+				await this.host.storage.set(cacheKey, { cachedAt: new Date().toISOString(), entries });
+			} catch (error) {
+				this.host.logger.warn("Pre-roll cache write failed — continuing without the cache", {
+					mediaFileId,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
 		}
 		return { entries };
 	}
 
 	private async readCache(mediaFileId: string): Promise<PreRollEntry[] | null> {
+		const cacheKey = `${CACHE_PREFIX}${mediaFileId}`;
 		try {
-			const stored = await this.host.storage.get(`${CACHE_PREFIX}${mediaFileId}`);
-			if (!isPreRollCacheEntry(stored)) return null;
-			const age = Date.now() - new Date(stored.cachedAt).getTime();
-			if (Number.isNaN(age) || age > CACHE_TTL_MS) return null;
+			const stored = await this.host.storage.get(cacheKey);
+			if (stored === undefined) return null;
+			const age = isPreRollCacheEntry(stored) ? Date.now() - new Date(stored.cachedAt).getTime() : Number.NaN;
+			if (!isPreRollCacheEntry(stored) || Number.isNaN(age) || age > CACHE_TTL_MS) {
+				// Expired or unreadable entries are evicted instead of lingering forever, one key
+				// per media file; the miss below rebuilds the queue.
+				await this.host.storage.delete(cacheKey);
+				return null;
+			}
 			return stored.entries;
 		} catch (error) {
 			this.host.logger.warn("Pre-roll cache read failed — rebuilding", {
