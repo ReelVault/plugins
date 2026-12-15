@@ -6,6 +6,14 @@ import {
 	PLUGIN_CSP_DIRECTIVE_SET,
 	PLUGIN_HOST_NAME_PATTERN,
 	PLUGIN_ID_PATTERN,
+	PLUGIN_MANIFEST_MAX_CONFLICTS,
+	PLUGIN_MANIFEST_MAX_DEPENDENCIES,
+	PLUGIN_MANIFEST_MAX_HOST_LENGTH,
+	PLUGIN_MANIFEST_MAX_HOSTS,
+	PLUGIN_MANIFEST_MAX_ID_LENGTH,
+	PLUGIN_MANIFEST_MAX_PERMISSIONS,
+	PLUGIN_MANIFEST_MAX_SERVICES,
+	PLUGIN_MANIFEST_MAX_VERSION_LENGTH,
 	PLUGIN_OPERATION_ID_PATTERN,
 	PLUGIN_OPERATION_PHASE_LIST,
 	PLUGIN_OPERATION_PHASE_SET,
@@ -233,6 +241,14 @@ function checkPermissions(value: unknown, capabilities: readonly string[], apiVe
 
 		return;
 	}
+	if (value.length > PLUGIN_MANIFEST_MAX_PERMISSIONS)
+		ctx.add(
+			"plugin.json",
+			line,
+			"error",
+			"MANIFEST_PERMISSIONS_INVALID",
+			`manifest permissions has too many entries (max ${PLUGIN_MANIFEST_MAX_PERMISSIONS})`,
+		);
 
 	const granted = new Set<string>();
 	for (let index = 0; index < value.length; index += 1) {
@@ -319,7 +335,7 @@ function checkOperationContributions(value: unknown, ctx: Context): number {
 	const seen = new Set<string>();
 	contributionEntry(value, "contributes.operations", ctx, (entry, field) => {
 		const id = entry.id;
-		if (!nonEmptyString(id) || id.length > 128 || !PLUGIN_OPERATION_ID_PATTERN.test(id))
+		if (!nonEmptyString(id) || id.length > PLUGIN_MANIFEST_MAX_ID_LENGTH || !PLUGIN_OPERATION_ID_PATTERN.test(id))
 			addContributionError(`${field}.id is not a valid operation id`, field, ctx);
 		if (typeof entry.phase !== "string" || !PLUGIN_OPERATION_PHASE_SET.has(entry.phase))
 			addContributionError(`${field}.phase must be one of ${PLUGIN_OPERATION_PHASE_LIST.join(", ")}`, `${field}.phase`, ctx);
@@ -344,6 +360,8 @@ function checkContributionIds(value: unknown, field: string, max: number, ctx: C
 	}
 	const seen = new Set<string>();
 	for (const item of items) {
+		if (item.length > PLUGIN_MANIFEST_MAX_ID_LENGTH)
+			addContributionError(`${field} entry '${item}' is longer than ${PLUGIN_MANIFEST_MAX_ID_LENGTH} characters`, field, ctx);
 		if (seen.has(item)) addContributionError(`${field} repeats '${item}'`, field, ctx);
 		seen.add(item);
 	}
@@ -357,7 +375,7 @@ function checkProviders(value: unknown, ctx: Context): number {
 	const seen = new Set<string>();
 	const perKind = new Map<string, number>();
 	contributionEntry(value, "contributes.providers", ctx, (entry, field) => {
-		if (!(nonEmptyString(entry.id) && PLUGIN_OPERATION_ID_PATTERN.test(entry.id)))
+		if (!(nonEmptyString(entry.id) && entry.id.length <= PLUGIN_MANIFEST_MAX_ID_LENGTH && PLUGIN_OPERATION_ID_PATTERN.test(entry.id)))
 			addContributionError(`${field}.id is not a valid provider id`, field, ctx);
 		if (typeof entry.kind !== "string" || !PROVIDER_KINDS.has(entry.kind))
 			addContributionError(`${field}.kind must be one of ${[...PROVIDER_KINDS].join(", ")}`, `${field}.kind`, ctx);
@@ -399,9 +417,9 @@ function checkServices(value: unknown, field: string, ctx: Context, max?: number
 	if (max !== undefined) count = checkContributionLimit(value, field, max, ctx);
 	const seen = new Set<string>();
 	contributionEntry(value, field, ctx, (entry, itemField) => {
-		if (!(nonEmptyString(entry.id) && SERVICE_ID_PATTERN.test(entry.id)))
+		if (!(nonEmptyString(entry.id) && entry.id.length <= PLUGIN_MANIFEST_MAX_ID_LENGTH && SERVICE_ID_PATTERN.test(entry.id)))
 			addContributionError(`${itemField}.id is not a valid service id`, itemField, ctx);
-		if (!nonEmptyString(entry.version))
+		if (!(nonEmptyString(entry.version) && entry.version.length <= PLUGIN_MANIFEST_MAX_VERSION_LENGTH))
 			addContributionError(`${itemField}.version must be a non-empty string`, `${itemField}.version`, ctx);
 		if (seen.has(display(entry.id))) addContributionError(`${itemField} repeats a service id`, itemField, ctx);
 		seen.add(display(entry.id));
@@ -412,8 +430,8 @@ function checkServices(value: unknown, field: string, ctx: Context, max?: number
 
 function checkDependencies(m: Record<string, unknown>, ctx: Context): void {
 	const ids = checkDependencyList(m.dependencies, ctx);
-	checkServices(m.provides, "provides", ctx);
-	checkServices(m.requires, "requires", ctx);
+	checkServices(m.provides, "provides", ctx, PLUGIN_MANIFEST_MAX_SERVICES);
+	checkServices(m.requires, "requires", ctx, PLUGIN_MANIFEST_MAX_SERVICES);
 	checkConflicts(m.conflictsWith, ids, ctx);
 }
 
@@ -425,6 +443,14 @@ function checkDependencyList(value: unknown, ctx: Context): Set<string> {
 		ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", "manifest dependencies must be an array");
 		return ids;
 	}
+	if (value.length > PLUGIN_MANIFEST_MAX_DEPENDENCIES)
+		ctx.add(
+			"plugin.json",
+			line,
+			"error",
+			"MANIFEST_DEPENDENCY_INVALID",
+			`manifest dependencies has too many entries (max ${PLUGIN_MANIFEST_MAX_DEPENDENCIES})`,
+		);
 
 	for (let index = 0; index < value.length; index += 1) {
 		const entry = value[index];
@@ -434,9 +460,9 @@ function checkDependencyList(value: unknown, ctx: Context): Set<string> {
 			continue;
 		}
 		const id = entry.id;
-		if (!(nonEmptyString(id) && PLUGIN_ID_PATTERN.test(id)))
+		if (!(nonEmptyString(id) && id.length <= PLUGIN_MANIFEST_MAX_ID_LENGTH && PLUGIN_ID_PATTERN.test(id)))
 			ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${field}.id must be a valid plugin id`);
-		if (!nonEmptyString(entry.version))
+		if (!(nonEmptyString(entry.version) && entry.version.length <= PLUGIN_MANIFEST_MAX_VERSION_LENGTH))
 			ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${field}.version must be a non-empty string`);
 		if (entry.optional !== undefined && typeof entry.optional !== "boolean")
 			ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${field}.optional must be a boolean`);
@@ -456,12 +482,20 @@ function checkConflicts(value: unknown, ids: ReadonlySet<string>, ctx: Context):
 		ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", "manifest conflictsWith must be an array of plugin ids");
 		return;
 	}
+	if (conflicts.length > PLUGIN_MANIFEST_MAX_CONFLICTS)
+		ctx.add(
+			"plugin.json",
+			line,
+			"error",
+			"MANIFEST_DEPENDENCY_INVALID",
+			`manifest conflictsWith has too many entries (max ${PLUGIN_MANIFEST_MAX_CONFLICTS})`,
+		);
 
 	const seen = new Set<string>();
 	for (let index = 0; index < conflicts.length; index += 1) {
 		const id = conflicts[index];
 		const field = `conflictsWith[${index}]`;
-		if (!PLUGIN_ID_PATTERN.test(id))
+		if (id.length > PLUGIN_MANIFEST_MAX_ID_LENGTH || !PLUGIN_ID_PATTERN.test(id))
 			ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${field} '${id}' must be a valid plugin id`);
 		if (seen.has(id)) ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_DUPLICATE", `manifest repeats conflict '${id}'`);
 		if (ids.has(id))
@@ -483,9 +517,17 @@ function checkHosts(value: unknown, ctx: Context): void {
 		ctx.add("plugin.json", ctx.line("hosts"), "error", "MANIFEST_HOSTS_INVALID", "manifest hosts must be an array of non-empty strings");
 		return;
 	}
+	if (hosts.length > PLUGIN_MANIFEST_MAX_HOSTS)
+		ctx.add(
+			"plugin.json",
+			ctx.line("hosts"),
+			"error",
+			"MANIFEST_HOSTS_INVALID",
+			`manifest hosts has too many entries (max ${PLUGIN_MANIFEST_MAX_HOSTS})`,
+		);
 	for (let index = 0; index < hosts.length; index += 1) {
 		const host = hosts[index];
-		if (host.length > 253 || host.startsWith("//") || host.includes("*")) {
+		if (host.length > PLUGIN_MANIFEST_MAX_HOST_LENGTH || host.startsWith("//") || host.includes("*")) {
 			hostError(index, host, ctx);
 			continue;
 		}
@@ -532,7 +574,7 @@ function checkQuotas(value: unknown, ctx: Context): void {
 				ctx.line("quotas"),
 				"error",
 				"MANIFEST_QUOTA_INVALID",
-				`manifest quotas.${name} must be a number between 0 and ${max}`,
+				`manifest quotas.${name} must be a number greater than 0 and at most ${max}`,
 			);
 	}
 }

@@ -826,6 +826,200 @@ describe("check-plugin", () => {
 		expect(over.errors).toBe(2);
 	});
 
+	test("caps hosts, dependencies and conflictsWith at the SDK limits, accepting each list at its cap", async () => {
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+
+		const lists: Array<[string, Record<string, unknown>, Record<string, unknown>, string, string]> = [
+			[
+				"hosts",
+				{ hosts: repeated(50, (index) => `host${index}.example.com`) },
+				{ hosts: repeated(51, (index) => `host${index}.example.com`) },
+				"MANIFEST_HOSTS_INVALID",
+				"manifest hosts has too many entries (max 50)",
+			],
+			[
+				"dependencies",
+				{ dependencies: repeated(32, (index) => ({ id: `org.reelvault.dep${index}`, version: "1.0.0" })) },
+				{ dependencies: repeated(33, (index) => ({ id: `org.reelvault.dep${index}`, version: "1.0.0" })) },
+				"MANIFEST_DEPENDENCY_INVALID",
+				"manifest dependencies has too many entries (max 32)",
+			],
+			[
+				"conflictsWith",
+				{ conflictsWith: repeated(32, (index) => `org.reelvault.conflict${index}`) },
+				{ conflictsWith: repeated(33, (index) => `org.reelvault.conflict${index}`) },
+				"MANIFEST_DEPENDENCY_INVALID",
+				"manifest conflictsWith has too many entries (max 32)",
+			],
+		];
+		for (const [name, atCap, overCap, code, message] of lists) {
+			write("plugin.json", manifest(atCap));
+			expect(summary(await runCheckPlugin({ dir })), `${name} at cap`).toEqual([[...TESTS_MISSING]]);
+
+			write("plugin.json", manifest(overCap));
+			const over = await runCheckPlugin({ dir });
+			expect(summary(over), `${name} over cap`).toContainEqual([code, message]);
+			expect(over.errors).toBe(1);
+		}
+	});
+
+	test("caps permissions at the SDK limit, accepting the boundary count", async () => {
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+		const permission = (name: string): { name: string; reason: string } => ({ name, reason: "probe" });
+		// Only 29 capabilities exist, so a 32-entry list must repeat 3 of them: the count is
+		// accepted at the cap while the duplicates are still refused, one past the cap is not.
+		const atCap = [...PLUGIN_CAPABILITIES, ...PLUGIN_CAPABILITIES.slice(0, 3)].map(permission);
+		write("plugin.json", manifest({ permissions: atCap }));
+		const accepted = await runCheckPlugin({ dir });
+		expect(summary(accepted)).not.toContainEqual(["MANIFEST_PERMISSIONS_INVALID", "manifest permissions has too many entries (max 32)"]);
+		expect(accepted.errors).toBe(3);
+
+		write("plugin.json", manifest({ permissions: [...atCap, ...PLUGIN_CAPABILITIES.slice(3, 4).map(permission)] }));
+		const over = await runCheckPlugin({ dir });
+		expect(summary(over)).toContainEqual(["MANIFEST_PERMISSIONS_INVALID", "manifest permissions has too many entries (max 32)"]);
+		expect(over.errors).toBe(5);
+	});
+
+	test("caps provides and requires at the services limit", async () => {
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+		const services = (count: number): Array<{ id: string; version: string }> =>
+			repeated(count, (index) => ({ id: `org.reelvault.demo.svc${index}`, version: "1.0.0" }));
+
+		write("plugin.json", manifest({ provides: services(32) }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		write("plugin.json", manifest({ provides: services(33) }));
+		const overProvides = await runCheckPlugin({ dir });
+		expect(summary(overProvides)).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest provides has too many entries (max 32) (provides)",
+		]);
+		expect(overProvides.errors).toBe(1);
+
+		write("plugin.json", manifest({ requires: services(33) }));
+		const overRequires = await runCheckPlugin({ dir });
+		expect(summary(overRequires)).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest requires has too many entries (max 32) (requires)",
+		]);
+		expect(overRequires.errors).toBe(1);
+	});
+
+	test("bounds dependency, conflict, service and contribution id and version lengths at the SDK limits", async () => {
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+		const id128 = "a".repeat(128);
+		const id129 = "a".repeat(129);
+		const version64 = "v".repeat(64);
+		const version65 = "v".repeat(65);
+
+		write("plugin.json", manifest({ dependencies: [{ id: id128, version: version64 }] }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		write("plugin.json", manifest({ dependencies: [{ id: id129, version: "1.0.0" }] }));
+		const longDependencyId = await runCheckPlugin({ dir });
+		expect(summary(longDependencyId)).toContainEqual([
+			"MANIFEST_DEPENDENCY_INVALID",
+			"manifest dependencies[0].id must be a valid plugin id",
+		]);
+		expect(longDependencyId.errors).toBe(1);
+
+		write("plugin.json", manifest({ dependencies: [{ id: "org.reelvault.dep", version: version65 }] }));
+		const longDependencyVersion = await runCheckPlugin({ dir });
+		expect(summary(longDependencyVersion)).toContainEqual([
+			"MANIFEST_DEPENDENCY_INVALID",
+			"manifest dependencies[0].version must be a non-empty string",
+		]);
+		expect(longDependencyVersion.errors).toBe(1);
+
+		write("plugin.json", manifest({ conflictsWith: [id128] }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		write("plugin.json", manifest({ conflictsWith: [id129] }));
+		const longConflictId = await runCheckPlugin({ dir });
+		expect(summary(longConflictId)).toContainEqual([
+			"MANIFEST_DEPENDENCY_INVALID",
+			`manifest conflictsWith[0] '${id129}' must be a valid plugin id`,
+		]);
+		expect(longConflictId.errors).toBe(1);
+
+		write("plugin.json", manifest({ provides: [{ id: id128, version: version64 }] }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		write("plugin.json", manifest({ provides: [{ id: id129, version: "1.0.0" }] }));
+		const longServiceId = await runCheckPlugin({ dir });
+		expect(summary(longServiceId)).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest provides[0].id is not a valid service id (provides[0])",
+		]);
+		expect(longServiceId.errors).toBe(1);
+
+		write("plugin.json", manifest({ provides: [{ id: "org.reelvault.demo.svc", version: version65 }] }));
+		const longServiceVersion = await runCheckPlugin({ dir });
+		expect(summary(longServiceVersion)).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest provides[0].version must be a non-empty string (provides[0].version)",
+		]);
+		expect(longServiceVersion.errors).toBe(1);
+
+		write("plugin.json", manifest({ contributes: { operations: [{ id: id128, phase: "before" }] } }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		write("plugin.json", manifest({ contributes: { operations: [{ id: id129, phase: "before" }] } }));
+		const longOperationId = await runCheckPlugin({ dir });
+		expect(summary(longOperationId)).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest contributes.operations[0].id is not a valid operation id (contributes.operations[0])",
+		]);
+		expect(longOperationId.errors).toBe(1);
+
+		write("plugin.json", manifest({ contributes: { providers: [{ id: id129, kind: "metadata" }] } }));
+		const longProviderId = await runCheckPlugin({ dir });
+		expect(summary(longProviderId)).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest contributes.providers[0].id is not a valid provider id (contributes.providers[0])",
+		]);
+		expect(longProviderId.errors).toBe(1);
+
+		write("plugin.json", manifest({ contributes: { events: [id129] } }));
+		const longEventId = await runCheckPlugin({ dir });
+		expect(summary(longEventId)).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			`manifest contributes.events entry '${id129}' is longer than 128 characters (contributes.events)`,
+		]);
+		expect(longEventId.errors).toBe(1);
+
+		const host253 = `${"a".repeat(63)}.${"b".repeat(63)}.${"c".repeat(63)}.${"d".repeat(61)}`;
+		write("plugin.json", manifest({ hosts: [host253] }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		const host254 = `${host253}d`;
+		write("plugin.json", manifest({ hosts: [host254] }));
+		const longHost = await runCheckPlugin({ dir });
+		expect(summary(longHost)).toContainEqual([
+			"MANIFEST_HOST_INVALID",
+			`manifest hosts[0] '${host254}' must be a plain http(s) host without wildcard or path`,
+		]);
+		expect(longHost.errors).toBe(1);
+	});
+
+	test("reports a quota bound as greater than zero, not from zero", async () => {
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+		write("plugin.json", manifest({ quotas: { storageBytes: 0 } }));
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toContainEqual([
+			"MANIFEST_QUOTA_INVALID",
+			"manifest quotas.storageBytes must be a number greater than 0 and at most 1073741824",
+		]);
+		expect(report.errors).toBe(1);
+	});
+
 	test("emits machine-readable diagnostics with severity in JSON mode", async () => {
 		setup();
 
