@@ -45,7 +45,7 @@ one). They require an authenticated user, except `POST /webhook`, which is
 | `POST` | `/room` | Joins the fixed `plugin-probe.room` room (capability `realtimeRooms`), sends a `presence.ping` room message and returns the presence snapshot; optional `message`. |
 | `GET` | `/room` | Lists open probe rooms and the current presence snapshot without joining. |
 | `POST` | `/room/leave` | Removes the calling user from the probe room and returns the remaining snapshot. |
-| `POST` | `/webhook` | Public inbound webhook (capability `httpPublicRoute`): verifies `x-webhook-timestamp`/`x-webhook-signature` (`sha256=` HMAC-SHA256 over the raw body, fixture secret exported as `PROBE_WEBHOOK_SECRET`) via `createWebhookVerifier`; `401` with the verifier code as `reason` on failure/replay. |
+| `POST` | `/webhook` | Public inbound webhook (capability `httpPublicRoute`): verifies `x-webhook-timestamp`/`x-webhook-signature` (`sha256=` HMAC-SHA256 over `<unix-seconds>.<raw body>` using the timestamp header value, fixture secret exported as `PROBE_WEBHOOK_SECRET`) via `createWebhookVerifier`; `401` with the verifier code as `reason` on failure/replay. |
 | `POST` | `/job` | Enqueues the probe job; optional `message`. |
 
 A scheduled tick job is registered at setup via `host.jobs.register` with a

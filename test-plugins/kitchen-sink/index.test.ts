@@ -19,7 +19,16 @@ const TEST_USER = { id: "user-1", role: "user", profileId: "profile-1" } as cons
 const ADMIN_USER = { id: "admin-1", role: "admin", profileId: "profile-admin" } as const;
 const RAW_BODY = '{"hello":"world"}';
 const RAW_SHA256 = "93a23971a914e5eacbf0a8d25154cda309c3c1c72fbb9914d47c60f3cb681588";
-const RAW_SIGNATURE = "sha256=84cc33df716ed0b0598f07437c94069ace3730358778a592bd6bbd1423d111f3";
+
+/** Signs the canonical `<unix-seconds>.<raw body>` input locally; the verifier authenticates the timestamp. */
+async function signRawWebhook(timestampSeconds: number): Promise<string> {
+	const key = await crypto.subtle.importKey("raw", new TextEncoder().encode("test-secret"), { name: "HMAC", hash: "SHA-256" }, false, [
+		"sign",
+	]);
+	const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${timestampSeconds}.${RAW_BODY}`)));
+
+	return `sha256=${[...signature].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
 const MEDIA_FILE = { id: "mf-1", metadataId: "md-1", fileName: "movie.mkv", filePath: "/library/movie.mkv", available: true } as const;
 
 interface SetupOptions {
@@ -159,9 +168,10 @@ describe("Kitchen Sink", () => {
 	test("raw route accepts a signed webhook and rejects a bad signature", async () => {
 		const testHost = await setupKitchenSink({ config: { webhookSecret: "test-secret" } });
 		const bytes = new TextEncoder().encode(RAW_BODY);
+		const timestamp = Math.floor(Date.now() / 1000);
 		const headers = {
-			"x-webhook-timestamp": String(Math.floor(Date.now() / 1000)),
-			"x-webhook-signature": RAW_SIGNATURE,
+			"x-webhook-timestamp": String(timestamp),
+			"x-webhook-signature": await signRawWebhook(timestamp),
 		};
 
 		const accepted = await testHost.callRoute("POST", "/raw", { rawBody: bytes, headers });

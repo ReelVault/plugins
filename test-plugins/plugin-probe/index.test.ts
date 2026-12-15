@@ -11,7 +11,8 @@ function request(body: unknown): PluginHttpRequest {
 	return { params: {}, query: {}, headers: {}, body, isPublic: false, user: TEST_USER };
 }
 
-async function signWebhook(body: string): Promise<string> {
+/** Signs the canonical `<unix-seconds>.<raw body>` input locally; the verifier authenticates the timestamp. */
+async function signWebhook(timestampSeconds: number, body: string): Promise<string> {
 	const key = await crypto.subtle.importKey(
 		"raw",
 		new TextEncoder().encode(PROBE_WEBHOOK_SECRET),
@@ -19,7 +20,7 @@ async function signWebhook(body: string): Promise<string> {
 		false,
 		["sign"],
 	);
-	const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
+	const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${timestampSeconds}.${body}`)));
 
 	return [...signature].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -248,7 +249,7 @@ describe("Plugin Probe", () => {
 		const webhook = findRoute(host, "POST", "/webhook");
 		const body = '{"event":"probe.ping"}';
 		const timestamp = Math.floor(Date.now() / 1000);
-		const headers = { "x-webhook-timestamp": String(timestamp), "x-webhook-signature": `sha256=${await signWebhook(body)}` };
+		const headers = { "x-webhook-timestamp": String(timestamp), "x-webhook-signature": `sha256=${await signWebhook(timestamp, body)}` };
 
 		expect(await webhook.handler(webhookRequest(body, headers))).toMatchObject({
 			status: 200,
