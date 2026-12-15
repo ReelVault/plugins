@@ -16,12 +16,13 @@
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
 import { buildVersionHistory, type CatalogVersionEntry, extractArchivedVersion, resolveEntryDate } from "./catalog-history";
 import { changelogVersionProblem } from "./lib/check-plugin/changelog";
 import { isArray, nonEmptyString } from "./lib/check-plugin/common";
 
-const ROOT = new URL("..", import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PLUGINS_DIR = join(ROOT, "plugins");
 const DIST_DIR = join(ROOT, "dist");
 const DIST_PLUGINS_DIR = join(DIST_DIR, "plugins");

@@ -399,6 +399,80 @@ describe("check-plugin", () => {
 		});
 	});
 
+	test("scans code inside template interpolations, including nested templates and brace depth", async () => {
+		setup();
+		const forbidden = ["FORBIDDEN_API", "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)"] as const;
+		for (const source of [
+			`const s = \`\${fetch("https://example.com")}\`;\n`,
+			`const s = \`x \${\`y \${fetch("https://example.com")}\`} z\`;\n`,
+			`const s = \`\${{ key: fetch("https://example.com") }}\`;\n`,
+			`const s = \`\${"}"}\`; const r = fetch("https://example.com");\n`,
+		]) {
+			write("index.ts", source);
+
+			const report = await runCheckPlugin({ dir });
+			expect(summary(report), source).toEqual([[forbidden[0], forbidden[1]], [...TESTS_MISSING]]);
+		}
+
+		// Host calls inside an interpolation are capability-checked like any other code.
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("index.ts", `const s = \`\${host.http.fetch("https://example.com")}\`;\n`);
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([
+			["HOST_CAPABILITY_UNDECLARED", "host.http.fetch requires capability 'httpFetch' which is not declared in plugin.json"],
+			[...TESTS_MISSING],
+		]);
+
+		// Plain template text is not code: the words fetch( in it are not a call.
+		setup();
+		write("index.ts", "const s = `call fetch( now`;\n");
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		// An escaped interpolation opener is template text, not code.
+		write("index.ts", `const s = \`\\\${fetch("https://example.com")}\`;\n`);
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
+	test("reads a public route access declared after a template interpolation in the path", async () => {
+		setup();
+		const source = `await host.routes.register({ path: \`/x/\${id}\`, access: "public", handler: async () => ({}) });\n`;
+
+		write("plugin.json", manifest({ capabilities: ["httpPublicRoute"] }));
+		write("index.ts", source);
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		// The access is still read as public: the ordinary route grant alone does not cover it.
+		write("plugin.json", manifest({ capabilities: ["httpRoute"] }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([
+			["HOST_CAPABILITY_UNDECLARED", "host.routes.register requires capability 'httpPublicRoute' which is not declared in plugin.json"],
+			[...TESTS_MISSING],
+		]);
+	});
+
+	test("does not let a regex literal hide the rest of the line, and still lexes division", async () => {
+		setup();
+		const forbidden = ["FORBIDDEN_API", "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)"] as const;
+		for (const source of [
+			'const re = /https?:\\/\\//; const r = fetch("https://example.com");\n',
+			'const re = /[/]/; const r = fetch("https://example.com");\n',
+			'const re = /a\\/\\*/; const r = fetch("https://example.com");\n',
+			'const q = a / b / c; const r = fetch("https://example.com");\n',
+			'const half = 10 / 2; const r = fetch("https://example.com");\n',
+		]) {
+			write("index.ts", source);
+
+			const report = await runCheckPlugin({ dir });
+			expect(summary(report), source).toEqual([[forbidden[0], forbidden[1]], [...TESTS_MISSING]]);
+		}
+
+		// An escaped paren inside a regex is pattern text, not a call.
+		write("index.ts", "const re = /fetch\\(/;\n");
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		// Division by a numeric literal or a postfix expression does not turn the following comment into code.
+		write("index.ts", "const half = 10 / 2; // never call fetch(url) or process.env\nconst step = i++ / 2; // never call fetch(url)\n");
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
 	test("rejects host.http.fetch when httpFetch is not declared", async () => {
 		write("plugin.json", manifest({ capabilities: ["storage"] }));
 		write("package.json", JSON.stringify({ version: "1.0.0" }));

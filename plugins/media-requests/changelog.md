@@ -1,3 +1,9 @@
+# Unreleased
+
+### Fixes
+
+- **Legacy requests match in large libraries** — the periodic sync now scans beyond the first bounded page of media files, so an id-less request whose title matches a file later in the library is fulfilled instead of being missed on big libraries.
+
 # v1.0.6
 
 ### Fixes

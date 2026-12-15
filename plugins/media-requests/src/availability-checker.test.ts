@@ -28,8 +28,18 @@ interface MarkedAvailable {
 	metadataId?: string;
 }
 
-function makeChecker(requests: MediaRequest[], files: TestFile[]): { checker: AvailabilityChecker; marked: MarkedAvailable[] } {
+interface HostOptions {
+	/** Simulates a host that ignores `offset` and always returns the first page. */
+	readonly ignoreOffset?: boolean;
+}
+
+function makeChecker(
+	requests: MediaRequest[],
+	files: TestFile[],
+	hostOptions: HostOptions = {},
+): { checker: AvailabilityChecker; marked: MarkedAvailable[]; pageOffsets: number[] } {
 	const marked: MarkedAvailable[] = [];
+	const pageOffsets: number[] = [];
 	const manager = {
 		getAllRequests: () => Promise.resolve(requests),
 		markAsAvailable: (request: MediaRequest, metadataId?: string) => {
@@ -46,14 +56,21 @@ function makeChecker(requests: MediaRequest[], files: TestFile[]): { checker: Av
 			findByExternalId: () => Promise.resolve(null),
 		},
 		media: {
-			listAllMediaFiles: () => Promise.resolve(files),
+			listAllMediaFiles: (options?: { limit?: number; offset?: number }) => {
+				const requestedOffset = options?.offset ?? 0;
+				pageOffsets.push(requestedOffset);
+				const offset = hostOptions.ignoreOffset ? 0 : requestedOffset;
+				// One unpaged call returns at most one bounded page (1,000 here,
+				// the checker's page size), never the whole fixture.
+				return Promise.resolve(files.slice(offset, offset + (options?.limit ?? 1_000)));
+			},
 			get: (mediaFileId: string) => {
 				const file = files.find((candidate) => candidate.mediaFileId === mediaFileId);
 				return Promise.resolve(file?.metadataId ? { metadataId: file.metadataId } : null);
 			},
 		},
 	} as unknown as PluginHost;
-	return { checker: new AvailabilityChecker(host, manager), marked };
+	return { checker: new AvailabilityChecker(host, manager), marked, pageOffsets };
 }
 
 describe("syncAllRequests file-name matching", () => {
@@ -101,6 +118,45 @@ describe("syncAllRequests file-name matching", () => {
 
 		expect(result).toEqual({ checked: 1, fulfilled: 0 });
 		expect(marked).toEqual([]);
+	});
+
+	test("pages past the first host page to match a legacy request on a later page", async () => {
+		const request = makeRequest("Alien", { id: "alien-late", year: 1979 });
+		// One full checker page (1,000 files) of non-matching fillers, then the
+		// only match as the first entry of the second page.
+		const filler: TestFile[] = Array.from({ length: 1_000 }, (_, index) => ({
+			mediaFileId: `filler-${index}`,
+			fileName: `Other.Title.${index}.mkv`,
+		}));
+		const { checker, marked, pageOffsets } = makeChecker(
+			[request],
+			[...filler, { mediaFileId: "file-late", fileName: "Alien.1979.1080p.BluRay.mkv", metadataId: "meta-late" }],
+		);
+
+		const result = await checker.syncAllRequests();
+
+		expect(result).toEqual({ checked: 1, fulfilled: 1 });
+		expect(marked).toEqual([{ requestId: "alien-late", metadataId: "meta-late" }]);
+		expect(pageOffsets).toEqual([0, 1_000]);
+	});
+
+	test("stops paging when a host ignores offset and repeats the first page", async () => {
+		const request = makeRequest("Alien", { id: "alien-late", year: 1979 });
+		const filler: TestFile[] = Array.from({ length: 1_000 }, (_, index) => ({
+			mediaFileId: `filler-${index}`,
+			fileName: `Other.Title.${index}.mkv`,
+		}));
+		const { checker, marked, pageOffsets } = makeChecker(
+			[request],
+			[...filler, { mediaFileId: "file-late", fileName: "Alien.1979.1080p.BluRay.mkv", metadataId: "meta-late" }],
+			{ ignoreOffset: true },
+		);
+
+		const result = await checker.syncAllRequests();
+
+		expect(result).toEqual({ checked: 1, fulfilled: 0 });
+		expect(marked).toEqual([]);
+		expect(pageOffsets).toEqual([0, 1_000]);
 	});
 
 	test("first matching request wins per file, and each request is fulfilled once", async () => {

@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { fileURLToPath } from "node:url";
 import type { MetadataCandidate } from "@reelvault/sdk/common";
 import type {
 	ArtifactCreationCandidate,
@@ -52,7 +53,7 @@ interface ManifestProbe {
 
 describe("Kitchen Sink", () => {
 	test("manifest v2 grants every capability with a reason", async () => {
-		const manifest = (await Bun.file(new URL("./plugin.json", import.meta.url).pathname).json()) as ManifestProbe;
+		const manifest = (await Bun.file(fileURLToPath(new URL("./plugin.json", import.meta.url))).json()) as ManifestProbe;
 
 		expect(manifest.apiVersion).toBe(2);
 		expect(manifest.minServerVersion).toBe("1.4.0");

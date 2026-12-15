@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vite";
 
 export default defineConfig(({ mode }) => ({
@@ -11,7 +12,7 @@ export default defineConfig(({ mode }) => ({
 		emptyOutDir: true,
 		target: "esnext",
 		lib: {
-			entry: new URL("./src/index.tsx", import.meta.url).pathname,
+			entry: fileURLToPath(new URL("./src/index.tsx", import.meta.url)),
 			formats: ["es"],
 			fileName: () => "index.js",
 		},

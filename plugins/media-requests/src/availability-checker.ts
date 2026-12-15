@@ -5,6 +5,9 @@ import type { RequestsManager } from "./requests-manager";
 /** Statuses a request can sit in while still waiting for the library. */
 const ACTIVE_STATUSES: ReadonlySet<MediaRequest["status"]> = new Set(["pending", "approved", "in_progress"]);
 
+/** Host page size for the library scan; the host caps one page at 10,000 files. */
+const MEDIA_PAGE_SIZE = 1_000;
+
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const YEAR_PATTERN = /(?:19|20)\d{2}/g;
 
@@ -147,7 +150,35 @@ export class AvailabilityChecker {
 				normalizedTitle: normalizeForMatch(request.title),
 				year: request.year,
 			}));
-			const files = await this.host.media.listAllMediaFiles();
+			fulfilled += await this.matchByFileName(prepared);
+		}
+
+		return {
+			checked: activeRequests.length,
+			fulfilled,
+		};
+	}
+
+	/**
+	 * Matches prepared legacy requests against library file names, removing
+	 * each prepared entry as it is fulfilled. The host returns at most one
+	 * bounded page per call, so page through the whole library until a short
+	 * page ends it; stop early once every request has matched, and stop if a
+	 * host that ignores `offset` repeats a page.
+	 */
+	private async matchByFileName(prepared: PreparedRequest[]): Promise<number> {
+		let fulfilled = 0;
+		let offset = 0;
+		const seenPageStarts = new Set<string>();
+		while (prepared.length > 0) {
+			const files = await this.host.media.listAllMediaFiles({ limit: MEDIA_PAGE_SIZE, offset });
+			if (files.length === 0) break;
+			const pageStart = files[0]?.mediaFileId;
+			if (pageStart !== undefined && seenPageStarts.has(pageStart)) {
+				this.host.logger.warn("Media file paging repeated a page; stopping the library scan", { offset });
+				break;
+			}
+			if (pageStart !== undefined) seenPageStarts.add(pageStart);
 			for (const file of files) {
 				if (prepared.length === 0) break;
 				const normalizedFileName = normalizeForMatch(file.fileName);
@@ -160,12 +191,11 @@ export class AvailabilityChecker {
 				prepared.splice(index, 1);
 				fulfilled++;
 			}
+			offset += files.length;
+			if (files.length < MEDIA_PAGE_SIZE) break;
 		}
 
-		return {
-			checked: activeRequests.length,
-			fulfilled,
-		};
+		return fulfilled;
 	}
 
 	private async findLibraryEntry(

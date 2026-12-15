@@ -204,25 +204,155 @@ interface TokenResult {
  * Small lexical scanner: identifiers, punctuation and string literals, with
  * comments skipped. Unlike the TypeScript 7 scanner it always advances, so a
  * `#` inside a template literal cannot trap it in a zero-width token loop.
+ * Template `${...}` interpolations are tokenized as code (matching the
+ * plugin-template checker), and a regex literal's contents are scanned as
+ * code too — but its delimiters never enter comment mode, so a `//` inside
+ * a regex cannot hide the rest of the line.
  */
 function parseTokens(text: string): TokenResult {
-	const state: LexState = { tokens: [], index: 0, line: 1, truncated: false };
+	const state: LexState = { tokens: [], templateFrames: [], index: 0, line: 1, truncated: false };
 	while (state.index < text.length && !state.truncated) {
+		if (state.templateFrames.at(-1)?.kind === "template") {
+			consumeTemplateChunk(text, state);
+			continue;
+		}
 		if (skipTrivia(text, state)) continue;
 		if (consumeIdentifier(text, state)) continue;
 		if (consumeString(text, state)) continue;
 
 		const char = text[state.index] ?? "";
+		if (char === "/" && regexAllowedAfterPreviousToken(state)) {
+			consumeRegex(text, state);
+			continue;
+		}
 		const tokenLine = state.line;
 		state.index += 1;
+		trackInterpolationBrace(state, char);
 		emitToken(state, "punct", char, char, tokenLine);
 	}
 
 	return { tokens: state.tokens, truncated: state.truncated };
 }
 
+/** Keeps interpolation brace depth current; the `}` that empties it resumes template text. */
+function trackInterpolationBrace(state: LexState, char: string): void {
+	const frame = state.templateFrames.at(-1);
+	if (frame?.kind !== "interpolation") return;
+	if (char === "{") frame.braceDepth += 1;
+	else if (char === "}" && frame.braceDepth === 0) state.templateFrames.pop();
+	else if (char === "}") frame.braceDepth -= 1;
+}
+
+const REGEX_PREFIX_KEYWORDS: ReadonlySet<string> = new Set([
+	"return",
+	"typeof",
+	"case",
+	"delete",
+	"void",
+	"in",
+	"of",
+	"instanceof",
+	"new",
+	"yield",
+	"await",
+	"throw",
+	"else",
+	"do",
+]);
+
+/**
+ * A `/` opens a regex literal only where an operand can start: after an
+ * operator/opening punctuator or a keyword that takes a unary operand.
+ * After a value (name, string, a numeric literal's digit tail, postfix
+ * `++`/`--`, `)`, `]`, `}`) it is division.
+ */
+function regexAllowedAfterPreviousToken(state: LexState): boolean {
+	for (let index = state.tokens.length - 1; index >= 0; index -= 1) {
+		const token = state.tokens[index];
+		if (token === undefined) continue;
+		if (token.kind === "string") return false;
+		if (token.kind === "name") return REGEX_PREFIX_KEYWORDS.has(token.text);
+		// Digits lex as single punctuators, so a trailing digit is a numeric
+		// literal value (`10 / 2`), and a doubled `+`/`-` is postfix (`i++ / 2`).
+		if (token.text.length === 1 && token.text >= "0" && token.text <= "9") return false;
+		if (token.text === "+" || token.text === "-") {
+			const before = previousToken(state, index);
+			if (before?.kind === "punct" && before.text === token.text) return false;
+		}
+
+		return token.text !== ")" && token.text !== "]" && token.text !== "}";
+	}
+
+	return true;
+}
+
+function previousToken(state: LexState, beforeIndex: number): Token | undefined {
+	for (let index = beforeIndex - 1; index >= 0; index -= 1) {
+		const token = state.tokens[index];
+		if (token !== undefined) return token;
+	}
+
+	return undefined;
+}
+
+/**
+ * Consumes a regex literal: the delimiters and flags are dropped, the
+ * contents are emitted as code tokens (the template checker's documented
+ * trade-off), and `\` escapes plus `[...]` classes are honored so neither
+ * an escaped or class `/` closes the literal nor starts a comment. An
+ * unterminated literal (newline first) bails back to normal lexing, so a
+ * misclassified division cannot swallow the rest of the line silently.
+ */
+function consumeRegex(text: string, state: LexState): void {
+	state.index += 1;
+	let inClass = false;
+	while (state.index < text.length) {
+		const current = text[state.index] ?? "";
+		if (current === "\n") return;
+		if (current === "\\") {
+			emitToken(state, "punct", "\\", "\\", state.line);
+			state.index += 1;
+			const escaped = text[state.index] ?? "";
+			if (escaped === "") return;
+			if (escaped === "\n") {
+				state.line += 1;
+				state.index += 1;
+				return;
+			}
+			emitToken(state, "punct", escaped, escaped, state.line);
+			state.index += 1;
+			continue;
+		}
+		if (current === "/" && !inClass) {
+			state.index += 1;
+			break;
+		}
+		if (current === "[") inClass = true;
+		else if (current === "]") inClass = false;
+		if (IDENTIFIER_START_PATTERN.test(current)) {
+			const start = state.index;
+			const tokenLine = state.line;
+			while (state.index < text.length && IDENTIFIER_PART_PATTERN.test(text[state.index] ?? "")) state.index += 1;
+			const raw = text.slice(start, state.index);
+			emitToken(state, "name", raw, raw, tokenLine);
+			continue;
+		}
+		emitToken(state, "punct", current, current, state.line);
+		state.index += 1;
+	}
+	while (state.index < text.length && IDENTIFIER_PART_PATTERN.test(text[state.index] ?? "")) state.index += 1;
+}
+
+/**
+ * Suspended template state: a template-text frame, or an interpolation code
+ * frame counting the `{` braces opened inside it (`${ {a: 1} }` needs two
+ * closes before the template text resumes).
+ */
+type LexFrame = { readonly kind: "template" } | { kind: "interpolation"; braceDepth: number };
+
 interface LexState {
 	readonly tokens: Array<Token | undefined>;
+	readonly templateFrames: LexFrame[];
 	index: number;
 	line: number;
 	truncated: boolean;
@@ -277,7 +407,14 @@ function consumeIdentifier(text: string, state: LexState): boolean {
 
 function consumeString(text: string, state: LexState): boolean {
 	const quote = text[state.index] ?? "";
-	if (quote !== '"' && quote !== "'" && quote !== "`") return false;
+	if (quote === "`") {
+		state.templateFrames.push({ kind: "template" });
+		state.index += 1;
+		consumeTemplateChunk(text, state);
+
+		return true;
+	}
+	if (quote !== '"' && quote !== "'") return false;
 	const start = state.index;
 	const tokenLine = state.line;
 	state.index += 1;
@@ -300,6 +437,49 @@ function consumeString(text: string, state: LexState): boolean {
 	emitToken(state, "string", text.slice(start, state.index), value, tokenLine);
 
 	return true;
+}
+
+/**
+ * Consumes one template-text chunk (from just after a backtick or an
+ * interpolation close) up to the closing backtick or the next `${`. The
+ * chunk is emitted as a string token; `${` additionally emits its punct
+ * token and pushes an interpolation frame so the main loop tokenizes the
+ * interpolated code with full nesting (objects, strings, nested templates).
+ */
+function consumeTemplateChunk(text: string, state: LexState): void {
+	const chunkStart = state.index;
+	const tokenLine = state.line;
+	let value = "";
+	while (state.index < text.length) {
+		const current = text[state.index] ?? "";
+		if (current === "`") {
+			state.index += 1;
+			state.templateFrames.pop();
+			emitToken(state, "string", text.slice(chunkStart, state.index), value, tokenLine);
+
+			return;
+		}
+		if (current === "$" && text[state.index + 1] === "{") {
+			emitToken(state, "string", text.slice(chunkStart, state.index), value, tokenLine);
+			emitToken(state, "punct", "${", "${", state.line);
+			state.index += 2;
+			state.templateFrames.push({ kind: "interpolation", braceDepth: 0 });
+
+			return;
+		}
+		if (current === "\\") {
+			const escaped = text[state.index + 1] ?? "";
+			if (escaped === "\n") state.line += 1;
+			value += decodeEscape(escaped);
+			state.index += 2;
+			continue;
+		}
+		if (current === "\n") state.line += 1;
+		value += current;
+		state.index += 1;
+	}
+	state.templateFrames.pop();
+	emitToken(state, "string", text.slice(chunkStart, state.index), value, tokenLine);
 }
 
 function decodeEscape(character: string): string {
@@ -417,6 +597,8 @@ function skipTypeArguments(tokens: TokenList, cursor: number): number {
  * Only a direct property of that object counts (brace depth 1, so a `route({...})`
  * wrapper qualifies but a handler body or schema never does); a computed or
  * variable access reads as undefined and falls back to the ordinary route grant.
+ * A template `${` counts as an opener so its closing `}` balances instead of
+ * lowering the depth below the route object.
  */
 function routeAccessValue(tokens: TokenList, openIndex: number): string | undefined {
 	let braces = 0;
@@ -429,7 +611,7 @@ function routeAccessValue(tokens: TokenList, openIndex: number): string | undefi
 		else if (isPunctuation(token, ")")) {
 			if (parens === 0) break;
 			parens -= 1;
-		} else if (isPunctuation(token, "{")) braces += 1;
+		} else if (isPunctuation(token, "{") || isPunctuation(token, "${")) braces += 1;
 		else if (isPunctuation(token, "}")) braces -= 1;
 		else if (isPunctuation(token, "[")) brackets += 1;
 		else if (isPunctuation(token, "]")) brackets -= 1;
