@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
+import { PLUGIN_CAPABILITIES } from "@reelvault/sdk/plugin";
+import { createPluginTestHost } from "@reelvault/sdk/testing";
 import { formatReport, runCheckPlugin } from "./check-plugin";
 import type { Diagnostic } from "./lib/check-plugin/common";
-import { MAX_SOURCE_FILE_BYTES, MAX_SOURCE_FILES, MAX_SOURCE_LINE_LENGTH, sourceFiles } from "./lib/check-plugin/source";
+import { HOST_CAPABILITIES, MAX_SOURCE_FILE_BYTES, MAX_SOURCE_FILES, MAX_SOURCE_LINE_LENGTH, sourceFiles } from "./lib/check-plugin/source";
 
 let dir: string;
 
@@ -45,6 +47,54 @@ function setup(): void {
 
 function summary(report: { readonly diagnostics: readonly Diagnostic[] }): Array<[string, string]> {
 	return report.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.message]);
+}
+
+/**
+ * Method names one host namespace exposes: own function properties for the
+ * plain-object namespaces, prototype methods for a class-instance namespace
+ * (`services`), whose own fields are private state, not API.
+ */
+function hostMethodNames(value: object): string[] {
+	const prototype: unknown = Object.getPrototypeOf(value);
+	const owner: object = typeof prototype === "object" && prototype !== null && prototype !== Object.prototype ? prototype : value;
+	const names: string[] = [];
+	for (const key of Reflect.ownKeys(owner)) {
+		if (typeof key !== "string" || key === "constructor") continue;
+		if (typeof Reflect.get(owner, key) === "function") names.push(key);
+	}
+
+	return names.toSorted();
+}
+
+function isNamespaceCandidate(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Map) && !(value instanceof Set);
+}
+
+/**
+ * The SDK host surface as the test host actually builds it, with every
+ * capability declared so the capability-gated slots are present. Test-driver
+ * state on the host (captures, seeded data) carries no methods and drops out;
+ * the capability-free `logger` namespace is filtered by the caller.
+ */
+function sdkHostSurface(): Map<string, string[]> {
+	const host: object = createPluginTestHost({ declaredCapabilities: [...PLUGIN_CAPABILITIES] });
+	const surface = new Map<string, string[]>();
+	for (const key of Reflect.ownKeys(host)) {
+		if (typeof key !== "string") continue;
+		const value: unknown = Reflect.get(host, key);
+		if (!isNamespaceCandidate(value)) continue;
+		const methods = hostMethodNames(value);
+		if (methods.length === 0) continue;
+		surface.set(key, methods);
+		// One nested namespace exists: `host.realtime.rooms.<method>`.
+		for (const [nestedKey, nestedValue] of Object.entries(value)) {
+			if (!isNamespaceCandidate(nestedValue)) continue;
+			const nestedMethods = hostMethodNames(nestedValue);
+			if (nestedMethods.length > 0) surface.set(`${key}.${nestedKey}`, nestedMethods);
+		}
+	}
+
+	return surface;
 }
 
 const TESTS_MISSING = ["TESTS_MISSING", "no *.test.ts found next to the plugin or in its test folder"] as const;
@@ -371,6 +421,38 @@ describe("check-plugin", () => {
 
 		write("plugin.json", manifest({ capabilities: ["realtimeRooms", "eventHandler"] }));
 		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
+	test("HOST_CAPABILITIES covers the SDK host surface exactly, with known capability names", () => {
+		const surface = sdkHostSurface();
+		// Anchors so a broken enumeration cannot pass vacuously; `logger` is the
+		// capability-free namespace the checker exempts (source.ts CAPABILITY_FREE_NAMESPACES).
+		expect(surface.has("logger")).toBe(true);
+		expect(surface.has("operations")).toBe(true);
+		expect(surface.has("realtime.rooms")).toBe(true);
+		expect(surface.size).toBeGreaterThan(20);
+
+		const expected = new Set<string>();
+		for (const [namespace, methods] of surface) {
+			if (namespace === "logger") continue;
+			for (const method of methods) expected.add(`${namespace}.${method}`);
+		}
+		const mapped = new Set(
+			Object.entries(HOST_CAPABILITIES).flatMap(([namespace, methods]) => Object.keys(methods).map((method) => `${namespace}.${method}`)),
+		);
+		expect([...expected].filter((name) => !mapped.has(name)).toSorted()).toEqual([]);
+		expect([...mapped].filter((name) => !expected.has(name)).toSorted()).toEqual([]);
+
+		// Every mapped value is a real SDK capability, except the `operation`/`route`
+		// sentinels the checker resolves per call site.
+		const capabilities = new Set<string>(PLUGIN_CAPABILITIES);
+		const unknown = new Set<string>();
+		for (const methods of Object.values(HOST_CAPABILITIES)) {
+			for (const capability of Object.values(methods)) {
+				if (capability !== "operation" && capability !== "route" && !capabilities.has(capability)) unknown.add(capability);
+			}
+		}
+		expect([...unknown].toSorted()).toEqual([]);
 	});
 
 	test("rejects a capability outside the SDK vocabulary", async () => {

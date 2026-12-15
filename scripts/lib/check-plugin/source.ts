@@ -6,7 +6,8 @@ import type { AddDiagnostic } from "./common";
 
 const OPERATION_CAPABILITIES: Readonly<Record<string, string>> = PLUGIN_OPERATION_CAPABILITIES;
 
-const HOST_CAPABILITIES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+/** Host namespace/method → manifest capability. Exported for the contract test pinning it to the SDK host surface. */
+export const HOST_CAPABILITIES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 	media: {
 		get: "mediaRead",
 		getRevision: "mediaRead",

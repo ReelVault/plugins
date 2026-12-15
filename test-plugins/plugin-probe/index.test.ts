@@ -40,6 +40,11 @@ describe("Plugin Probe", () => {
 		expect(scheduledJob?.triggers).toHaveLength(1);
 		expect(scheduledJob?.triggers?.[0]).toMatchObject({ type: "interval", intervalMinutes: 60 });
 		expect(scheduledJob?.triggers?.[0]?.id).toBeTruthy();
+		expect(host.registeredOperations).toEqual([
+			{ id: "search.query", phase: "before" },
+			{ id: "search.query", phase: "around" },
+			{ id: "search.query", phase: "after" },
+		]);
 		expect(host.registeredAccessPolicies.map((policy) => policy.id)).toEqual(["plugin-probe.access"]);
 		expect(host.registeredChannels.map((channel) => channel.id)).toEqual(["plugin-probe.channel"]);
 		expect(host.registeredRoutes.map((route) => `${route.method} ${route.path}`)).toEqual([
@@ -52,6 +57,24 @@ describe("Plugin Probe", () => {
 			"POST /realtime",
 			"POST /job",
 		]);
+	});
+
+	test("registered operation hooks observe search.query without altering it", async () => {
+		const host = await setupProbe();
+		const debug = spyOn(host.logger, "debug");
+		const canned = { data: [], page: 1, limit: 10, total: 0, totalPages: 0, hasMore: false };
+		let coreCalls = 0;
+
+		const output = await host.runOperation("search.query", { q: "probe" }, () => {
+			coreCalls += 1;
+			return Promise.resolve(canned);
+		});
+
+		expect(coreCalls).toBe(1);
+		expect(output).toEqual(canned);
+		expect(debug).toHaveBeenCalledWith("Operation before search.query (abstaining)", { q: "probe" });
+		expect(debug).toHaveBeenCalledWith("Operation around search.query (calling next)", undefined);
+		expect(debug).toHaveBeenCalledWith("Operation after search.query (abstaining)", { resultCount: 0 });
 	});
 
 	test("provider fixtures return deterministic offline results", async () => {

@@ -76,6 +76,7 @@ interface ProbeRegistrations {
 	accessPolicies: string[];
 	notificationChannels: string[];
 	authProviders: string[];
+	operations: string[];
 	playback: boolean;
 	mediaWrite: boolean;
 	metadataWrite: boolean;
@@ -90,6 +91,7 @@ const registrations: ProbeRegistrations = {
 	accessPolicies: [],
 	notificationChannels: [],
 	authProviders: [],
+	operations: [],
 	playback: false,
 	mediaWrite: false,
 	metadataWrite: false,
@@ -106,6 +108,7 @@ function resetRegistrations(): void {
 	registrations.accessPolicies = [];
 	registrations.notificationChannels = [];
 	registrations.authProviders = [];
+	registrations.operations = [];
 	registrations.playback = false;
 	registrations.mediaWrite = false;
 	registrations.metadataWrite = false;
@@ -135,6 +138,7 @@ function summary(): Record<string, unknown> {
 		accessPolicies: [...registrations.accessPolicies],
 		notificationChannels: [...registrations.notificationChannels],
 		authProviders: [...registrations.authProviders],
+		operations: [...registrations.operations],
 		optional: {
 			playback: registrations.playback,
 			mediaWrite: registrations.mediaWrite,
@@ -447,9 +451,28 @@ export default definePlugin(config, {
 			used: false,
 		});
 
-		// TODO(probe): register before/around/after operations when the runtime exposes
-		// host.operations (the SDK type exists, the production host factory does not yet).
-		// TODO(probe): add room/presence and inbound webhook probes once those APIs merge.
+		// Pass-through probe of the typed operations surface: observe and abstain,
+		// so registering these hooks never changes a search on a dev server.
+		host.operations.before("search.query", (input) => {
+			log("debug", "Operation before search.query (abstaining)", { q: input.q });
+			return;
+		});
+		registrations.operations.push("before search.query");
+
+		host.operations.around("search.query", async (_input, next) => {
+			log("debug", "Operation around search.query (calling next)");
+			return await next();
+		});
+		registrations.operations.push("around search.query");
+
+		host.operations.after("search.query", (_input, output) => {
+			log("debug", "Operation after search.query (abstaining)", { resultCount: output.data.length });
+			return;
+		});
+		registrations.operations.push("after search.query");
+
+		// TODO(probe): add a room/presence probe (`host.realtime.rooms` is supplied by the
+		// production factory) and an inbound webhook probe once that API merges.
 		log("info", "setup completed", summary());
 	},
 

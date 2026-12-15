@@ -17,6 +17,7 @@
 		"notificationChannel",
 		"accessPolicy",
 		"authProvider",
-		"playbackAuthorize"
+		"playbackAuthorize",
+		"searchHooks"
 	]
 }

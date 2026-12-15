@@ -73,6 +73,8 @@ The `verbose` and `label` settings are in the plugin's admin configuration.
   session.
 - Playback authorization: replaced with an allow-only hook; `terminate` is left
   untouched.
+- Operations: pass-through before/around/after hooks for `search.query`
+  (requires the `searchHooks` capability).
 
 ## Intentionally not touched
 
@@ -80,10 +82,10 @@ The `verbose` and `label` settings are in the plugin's admin configuration.
 blob storage, hooks, admin-wide notifications, marker clearing, token/session
 writes, external authentication and any real network or filesystem writes.
 
-`host.operations` is declared in the SDK type but is not yet supplied by the
-production host factory, so the probe does not register before/around/after
-operations. Rooms/presence and inbound webhooks are not merged yet. `TODO(probe)`
-comments in `index.ts` mark both spots.
+`host.operations` before/around/after hooks for `search.query` are registered
+(capability `searchHooks`) as pass-through observers: they log and abstain, so a
+search on a dev server is never altered by the probe. A room/presence probe and
+an inbound webhook probe remain `TODO(probe)` work in `index.ts`.
 
 Similarly, current host UIs only render `dashboard-section` slot entries as
 custom elements; a declarative schema card cannot be placed in that slot yet.
