@@ -1,8 +1,9 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
 import type { CommunityMarkersConfig } from "./config";
 import plugin from "./index";
 import type { Viewer, VoteRules } from "./src/moderation";
+import { MAX_SEGMENTS_PER_FILE, MAX_SEGMENTS_PER_USER_TOTAL } from "./src/segment-store";
 
 const DEFAULT_RULES: VoteRules = { approvalThreshold: 1, autoApprove: false, downvotesToHide: 2, rejectionThreshold: -2 };
 const FILE = "file-1";
@@ -84,6 +85,24 @@ async function submitId(service: Service, user: Viewer = AUTHOR, overrides: Reco
 
 function vote(service: Service, user: Viewer, id: string, value: 1 | -1 | 0) {
 	return call(service, "POST", "/segments/vote", { user, query: { id, mediaFileId: FILE }, body: { value } });
+}
+
+function legacySegment(id: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
+	return {
+		id,
+		mediaFileId: FILE,
+		type: "intro",
+		startSeconds: 0,
+		endSeconds: 30,
+		submittedByUserId: AUTHOR.id,
+		createdAt: "2026-01-01T00:00:00.000Z",
+		updatedAt: "2026-01-01T00:00:00.000Z",
+		upvotes: [],
+		downvotes: [],
+		score: 0,
+		status: "pending",
+		...overrides,
+	};
 }
 
 describe("community markers submission rules", () => {
@@ -200,6 +219,46 @@ describe("community markers input validation", () => {
 		const listed = await call(service, "GET", "/segments", { user: AUTHOR, query: { mediaFileId: FILE } });
 		const segment = (listed.body as SegmentBody[]).find((candidate) => candidate.id === id);
 		expect(segment).toEqual(expect.objectContaining({ startSeconds: 0, endSeconds: 30 }));
+	});
+
+	test("malformed mediaFileId returns a segment validation error on every storage-backed route", async () => {
+		const service = await startService();
+		const id = await submitId(service);
+		for (const mediaFileId of ["bad/id", "a".repeat(200)]) {
+			const responses = [
+				await call(service, "GET", "/segments", { user: VIEWER, query: { mediaFileId } }),
+				await call(service, "POST", "/segments/vote", { user: VIEWER, query: { id, mediaFileId }, body: { value: 1 } }),
+				await call(service, "DELETE", "/segments", { user: AUTHOR, query: { id, mediaFileId } }),
+				await call(service, "PATCH", "/admin/segments", {
+					user: ADMIN,
+					query: { id, mediaFileId },
+					body: { status: "approved" },
+				}),
+				await call(service, "DELETE", "/admin/segments", { user: ADMIN, query: { id, mediaFileId } }),
+			];
+			for (const response of responses) {
+				expect(response.status).toBe(400);
+				expect((response.body as ErrorBody).code).toBe("segment.invalid");
+			}
+		}
+	});
+
+	test("accepts a mediaFileId up to the effective key capacity and rejects one character longer", async () => {
+		const service = await startService();
+
+		const accepted = await call(service, "GET", "/segments", {
+			user: VIEWER,
+			query: { mediaFileId: "a".repeat(113) },
+		});
+		expect(accepted.status).toBe(200);
+		expect(accepted.body).toEqual([]);
+
+		const rejected = await call(service, "GET", "/segments", {
+			user: VIEWER,
+			query: { mediaFileId: "a".repeat(114) },
+		});
+		expect(rejected.status).toBe(400);
+		expect((rejected.body as ErrorBody).code).toBe("segment.invalid");
 	});
 });
 
@@ -320,5 +379,101 @@ describe("community markers admin pagination", () => {
 		expect((listed.body as SegmentBody[]).map((segment) => segment.id)).toEqual(["legacy-1"]);
 		expect(await service.host.storage.get(`media_segments_${FILE}`)).toBeUndefined();
 		expect(await service.host.storage.list("segment.")).toHaveLength(1);
+	});
+
+	test("migrates a legacy entry whose file-index key is dangling instead of deleting the legacy key", async () => {
+		const service = await startService();
+		const legacyEntry = legacySegment("legacy-dangling");
+		const key = `segment.${String(Date.parse("2026-01-01T00:00:00.000Z")).padStart(15, "0")}.legacy-dangling`;
+		await service.host.storage.set(`segments.${FILE}`, [key]);
+		await service.host.storage.set(`media_segments_${FILE}`, [legacyEntry]);
+
+		const listed = await call(service, "GET", "/segments", { user: VIEWER, query: { mediaFileId: FILE } });
+
+		expect(listed.status).toBe(200);
+		expect((listed.body as SegmentBody[]).map((segment) => segment.id)).toEqual(["legacy-dangling"]);
+		expect(await service.host.storage.get(key)).toEqual(expect.objectContaining({ id: "legacy-dangling" }));
+		expect(await service.host.storage.get(`media_segments_${FILE}`)).toBeUndefined();
+	});
+
+	test("keeps a non-array legacy value and logs one warning instead of deleting it", async () => {
+		const service = await startService();
+		const legacyValue = { broken: true };
+		await service.host.storage.set(`media_segments_${FILE}`, legacyValue);
+		const warn = spyOn(service.host.logger, "warn");
+
+		const first = await call(service, "GET", "/segments", { user: VIEWER, query: { mediaFileId: FILE } });
+		const second = await call(service, "GET", "/segments", { user: VIEWER, query: { mediaFileId: FILE } });
+
+		expect(first.status).toBe(200);
+		expect(second.status).toBe(200);
+		expect(second.body).toEqual([]);
+		expect(await service.host.storage.get(`media_segments_${FILE}`)).toEqual(legacyValue);
+		expect(warn).toHaveBeenCalledTimes(1);
+	});
+
+	test("retains the legacy key and warns when legacy entries exceed the per-file cap", async () => {
+		const service = await startService();
+		const fileIndex = Array.from({ length: MAX_SEGMENTS_PER_FILE }, (_, index) => `segment.pad-${index}`);
+		await service.host.storage.set(`segments.${FILE}`, fileIndex);
+		const legacyValue = [legacySegment("legacy-over-cap")];
+		await service.host.storage.set(`media_segments_${FILE}`, legacyValue);
+		const warn = spyOn(service.host.logger, "warn");
+
+		const listed = await call(service, "GET", "/segments", { user: VIEWER, query: { mediaFileId: FILE } });
+
+		expect(listed.status).toBe(200);
+		expect(await service.host.storage.get(`media_segments_${FILE}`)).toEqual(legacyValue);
+		expect(await service.host.storage.get(`segments.${FILE}`)).toEqual(fileIndex);
+		expect(warn).toHaveBeenCalled();
+	});
+
+	test("retains the legacy key and warns when the per-user total cap skips migration", async () => {
+		const service = await startService();
+		const userIndex = Array.from({ length: MAX_SEGMENTS_PER_USER_TOTAL }, (_, index) => `segment.pad-${index}`);
+		await service.host.storage.set(`author.${AUTHOR.id}`, userIndex);
+		const legacyValue = [legacySegment("legacy-user-cap")];
+		await service.host.storage.set(`media_segments_${FILE}`, legacyValue);
+		const warn = spyOn(service.host.logger, "warn");
+
+		const listed = await call(service, "GET", "/segments", { user: VIEWER, query: { mediaFileId: FILE } });
+
+		expect(listed.status).toBe(200);
+		expect(await service.host.storage.get(`media_segments_${FILE}`)).toEqual(legacyValue);
+		expect(await service.host.storage.get(`author.${AUTHOR.id}`)).toEqual(userIndex);
+		expect(await service.host.storage.list("segment.")).toEqual([]);
+		expect(warn).toHaveBeenCalled();
+	});
+
+	test("migrates valid legacy entries but retains the legacy key when any entry is invalid", async () => {
+		const service = await startService();
+		const legacyValue = [legacySegment("legacy-valid"), { id: "legacy-invalid" }];
+		await service.host.storage.set(`media_segments_${FILE}`, legacyValue);
+		const warn = spyOn(service.host.logger, "warn");
+
+		const listed = await call(service, "GET", "/segments", { user: VIEWER, query: { mediaFileId: FILE } });
+
+		expect(listed.status).toBe(200);
+		expect((listed.body as SegmentBody[]).map((segment) => segment.id)).toEqual(["legacy-valid"]);
+		expect(await service.host.storage.get(`media_segments_${FILE}`)).toEqual(legacyValue);
+		expect(warn).toHaveBeenCalled();
+	});
+
+	test("compacts dangling file-index keys so creating a segment keeps both old and new entries", async () => {
+		const service = await startService();
+		const firstId = await submitId(service);
+		const firstIndex = (await service.host.storage.get(`segments.${FILE}`)) as string[];
+		const firstKey = firstIndex[0];
+		expect(firstKey).toBeDefined();
+		const dangling = Array.from({ length: MAX_SEGMENTS_PER_FILE - 1 }, (_, index) => `segment.dangling-${index}`);
+		await service.host.storage.set(`segments.${FILE}`, [firstKey, ...dangling]);
+
+		const secondId = await submitId(service);
+
+		const listed = await call(service, "GET", "/segments", { user: VIEWER, query: { mediaFileId: FILE } });
+		expect((listed.body as SegmentBody[]).map((segment) => segment.id).toSorted()).toEqual([firstId, secondId].toSorted());
+		const storedIndex = (await service.host.storage.get(`segments.${FILE}`)) as string[];
+		expect(storedIndex).toHaveLength(2);
+		expect(storedIndex.some((key) => key.startsWith("segment.dangling-"))).toBe(false);
 	});
 });

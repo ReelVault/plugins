@@ -1,3 +1,4 @@
+import { PLUGIN_MAX_STORAGE_KEY_LENGTH } from "@reelvault/sdk/common";
 import type { PluginHost } from "@reelvault/sdk/plugin";
 import type { SegmentSubmission, SegmentType } from "../types";
 
@@ -13,6 +14,7 @@ const SEGMENT_KEY_PREFIX = "segment.";
 const FILE_INDEX_PREFIX = "segments.";
 const USER_INDEX_PREFIX = "author.";
 const LEGACY_SEGMENT_PREFIX = "media_segments_";
+export const MAX_MEDIA_FILE_ID_LENGTH = PLUGIN_MAX_STORAGE_KEY_LENGTH - Math.max(FILE_INDEX_PREFIX.length, LEGACY_SEGMENT_PREFIX.length);
 const SEGMENT_TYPES: ReadonlySet<string> = new Set(["intro", "credits", "recap", "chapter", "highlight"]);
 
 class SegmentLimitReached extends Error {}
@@ -100,6 +102,7 @@ function legacyKeyFor(mediaFileId: string): string {
 export class SegmentStore {
 	private readonly host: PluginHost;
 	private readonly mediaFileLocks = new Map<string, Promise<unknown>>();
+	private readonly warnedLegacyMediaFiles = new Set<string>();
 
 	constructor(host: PluginHost) {
 		this.host = host;
@@ -127,15 +130,12 @@ export class SegmentStore {
 
 	/** Reads all segments for one media file, migrating the old per-file array on first access. */
 	async loadSegments(mediaFileId: string): Promise<SegmentSubmission[]> {
-		await this.migrateLegacy(mediaFileId);
-		const keys = parseKeyList(await this.host.storage.get(fileIndexKey(mediaFileId)));
-		const values = await Promise.all(keys.map((key) => this.host.storage.get(key)));
-		return values.filter((value): value is SegmentSubmission => isSegmentSubmission(value) && value.mediaFileId === mediaFileId);
+		return (await this.loadIndexedSegments(mediaFileId)).segments;
 	}
 
 	/** Persists a new segment after enforcing per-file, per-user-per-file and per-user-total caps. */
 	async create(segment: SegmentSubmission): Promise<"ok" | "limit_reached"> {
-		const segments = await this.loadSegments(segment.mediaFileId);
+		const { danglingKeys, segments } = await this.loadIndexedSegments(segment.mediaFileId);
 		if (segments.length >= MAX_SEGMENTS_PER_FILE) return "limit_reached";
 		const ownSegments = segments.filter((item) => item.submittedByUserId === segment.submittedByUserId).length;
 		if (ownSegments >= MAX_SEGMENTS_PER_USER_PER_FILE) return "limit_reached";
@@ -143,6 +143,7 @@ export class SegmentStore {
 		const key = segmentKeyFor(segment.createdAt, segment.id);
 		const userKey = userIndexKey(segment.submittedByUserId);
 		const fileKey = fileIndexKey(segment.mediaFileId);
+		const dangling = new Set(danglingKeys);
 		try {
 			await this.host.storage.update(userKey, (current) => {
 				const list = parseKeyList(current);
@@ -152,9 +153,10 @@ export class SegmentStore {
 			});
 			await this.host.storage.set(key, segment);
 			await this.host.storage.update(fileKey, (current) => {
-				const list = parseKeyList(current);
+				// Rebuild from current state, compacting snapshot dangling keys without dropping concurrent additions.
+				const list = parseKeyList(current).filter((currentKey) => !dangling.has(currentKey));
 				if (!list.includes(key)) list.push(key);
-				return list.slice(0, MAX_SEGMENTS_PER_FILE);
+				return list;
 			});
 			return "ok";
 		} catch (error) {
@@ -188,6 +190,25 @@ export class SegmentStore {
 		return { segments, total: ordered.length, hasMore: offset + pageKeys.length < ordered.length };
 	}
 
+	private async loadIndexedSegments(mediaFileId: string): Promise<{ danglingKeys: string[]; segments: SegmentSubmission[] }> {
+		await this.migrateLegacy(mediaFileId);
+		const keys = parseKeyList(await this.host.storage.get(fileIndexKey(mediaFileId)));
+		const values = await Promise.all(keys.map((key) => this.host.storage.get(key)));
+		const danglingKeys: string[] = [];
+		const segments: SegmentSubmission[] = [];
+		for (let index = 0; index < keys.length; index += 1) {
+			const key = keys[index];
+			const value = values[index];
+			if (key === undefined) continue;
+			if (isSegmentSubmission(value) && value.mediaFileId === mediaFileId) {
+				segments.push(value);
+				continue;
+			}
+			danglingKeys.push(key);
+		}
+		return { danglingKeys, segments };
+	}
+
 	private async removeFromIndex(indexKey: string, segmentKey: string): Promise<void> {
 		await this.host.storage.update(indexKey, (current) => parseKeyList(current).filter((key) => key !== segmentKey));
 	}
@@ -203,63 +224,102 @@ export class SegmentStore {
 		);
 	}
 
+	private warnLegacyOnce(mediaFileId: string, message: string, meta: Record<string, unknown>): void {
+		if (this.warnedLegacyMediaFiles.has(mediaFileId)) return;
+		this.warnedLegacyMediaFiles.add(mediaFileId);
+		this.host.logger.warn(message, meta);
+	}
+
 	private async migrateLegacy(mediaFileId: string): Promise<void> {
 		const legacyKey = legacyKeyFor(mediaFileId);
 		const stored = await this.host.storage.get(legacyKey);
 		if (stored === undefined) return;
 		if (!Array.isArray(stored)) {
-			await this.host.storage.delete(legacyKey);
+			this.warnLegacyOnce(mediaFileId, "Keeping invalid legacy segment storage", { mediaFileId });
 			return;
 		}
 
 		const fileKey = fileIndexKey(mediaFileId);
-		const existingKeys = new Set(parseKeyList(await this.host.storage.get(fileKey)));
-		const migrated: Array<{ key: string; segment: SegmentSubmission }> = [];
+		const seenKeys = new Set(parseKeyList(await this.host.storage.get(fileKey)));
+		const pending: Array<{ key: string; segment: SegmentSubmission }> = [];
+		const pendingKeys = new Set<string>();
+		let complete = true;
 		for (const candidate of stored) {
-			if (!isSegmentSubmission(candidate)) continue;
-			if (candidate.mediaFileId !== mediaFileId) continue;
-			if (existingKeys.size >= MAX_SEGMENTS_PER_FILE) break;
+			if (!isSegmentSubmission(candidate) || candidate.mediaFileId !== mediaFileId) {
+				complete = false;
+				continue;
+			}
 			const key = segmentKeyFor(candidate.createdAt, candidate.id);
-			if (existingKeys.has(key)) continue;
-			existingKeys.add(key);
-			migrated.push({ key, segment: candidate });
+			if (pendingKeys.has(key)) continue;
+			if (seenKeys.has(key)) {
+				const existing = await this.host.storage.get(key);
+				if (isSegmentSubmission(existing) && existing.mediaFileId === mediaFileId) continue;
+				pendingKeys.add(key);
+				pending.push({ key, segment: candidate });
+				continue;
+			}
+			if (seenKeys.size >= MAX_SEGMENTS_PER_FILE) {
+				complete = false;
+				continue;
+			}
+			seenKeys.add(key);
+			pendingKeys.add(key);
+			pending.push({ key, segment: candidate });
 		}
 
-		if (migrated.length > 0) {
-			await Promise.all(migrated.map(({ key, segment }) => this.host.storage.set(key, segment)));
-			await this.host.storage.update(fileKey, (current) => {
-				const list = parseKeyList(current);
-				const seen = new Set(list);
-				for (const { key } of migrated) {
-					if (seen.has(key)) continue;
-					seen.add(key);
-					list.push(key);
-				}
-				return list.slice(0, MAX_SEGMENTS_PER_FILE);
-			});
-
-			const byUser = new Map<string, string[]>();
-			for (const { key, segment } of migrated) {
-				const keys = byUser.get(segment.submittedByUserId) ?? [];
+		const acceptedKeys = new Set<string>();
+		if (pending.length > 0) {
+			const keysByUser = new Map<string, string[]>();
+			for (const { key, segment } of pending) {
+				const keys = keysByUser.get(segment.submittedByUserId) ?? [];
 				keys.push(key);
-				byUser.set(segment.submittedByUserId, keys);
+				keysByUser.set(segment.submittedByUserId, keys);
 			}
 			await Promise.all(
-				[...byUser].map(async ([userId, keys]) => {
+				[...keysByUser].map(async ([userId, keys]) => {
 					await this.host.storage.update(userIndexKey(userId), (current) => {
 						const list = parseKeyList(current);
 						const seen = new Set(list);
 						for (const key of keys) {
-							if (seen.has(key) || list.length >= MAX_SEGMENTS_PER_USER_TOTAL) continue;
+							if (seen.has(key)) {
+								acceptedKeys.add(key);
+								continue;
+							}
+							if (list.length >= MAX_SEGMENTS_PER_USER_TOTAL) continue;
 							seen.add(key);
 							list.push(key);
+							acceptedKeys.add(key);
 						}
 						return list;
 					});
 				}),
 			);
+			if (acceptedKeys.size < pending.length) complete = false;
+
+			const migrated = pending.filter(({ key }) => acceptedKeys.has(key));
+			if (migrated.length > 0) {
+				await Promise.all(migrated.map(({ key, segment }) => this.host.storage.set(key, segment)));
+				await this.host.storage.update(fileKey, (current) => {
+					const list = parseKeyList(current);
+					const seen = new Set(list);
+					for (const { key } of migrated) {
+						if (seen.has(key)) continue;
+						seen.add(key);
+						list.push(key);
+					}
+					return list;
+				});
+			}
 		}
 
+		if (!complete) {
+			this.warnLegacyOnce(mediaFileId, "Keeping legacy segments that could not be fully migrated", {
+				mediaFileId,
+				entries: stored.length,
+				migrated: acceptedKeys.size,
+			});
+			return;
+		}
 		await this.host.storage.delete(legacyKey);
 	}
 }

@@ -43,7 +43,7 @@ bun run scripts/e2e/12-media-requests.ts   # any single suite
 | `12-media-requests` | discover/search/genres/details/seasons, request CRUD + per-user limits, admin approval flow, coming-soon, **auto-fulfilment via `media.file.ready`**, notifications, ownership rules |
 | `13-cinemamode` | pre-roll endpoint (real TMDB recommendations ∩ library), 400s, admin preview, enable toggle with secret preservation |
 | `14-community-markers` | segment CRUD + validation, race-lock, vote approve/reject thresholds, native `media_markers` sync, voter-privacy projection, admin routes |
-| `15-trailers` | trailer lookup by metadataId/tmdbId/title, stats, admin cache-all, role checks |
+| `15-trailers` | trailer lookup by metadataId/tmdbId/title, stats, role checks |
 | `16-webhooks` | real delivery to a public echo endpoint, SSRF-blocked deliveries recorded as failures, broken Discord creds degrade cleanly, history |
 | `17-bug-reports` | report CRUD, per-user visibility, filters, admin status workflow, per-user limits, notifications, delete permissions |
 | `20-install-abuse` | hostile uploads: garbage, empty, RAR-magic, traversal, zip bomb, truncated, manifest-less, bad id, duplicate upgrade, uninstall/reinstall |

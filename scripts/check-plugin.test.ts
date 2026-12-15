@@ -765,6 +765,33 @@ describe("check-plugin", () => {
 		]);
 	});
 
+	test("accepts a pre-release or build-suffixed changelog heading matching the manifest version", async () => {
+		for (const version of ["1.0.0-rc.1", "1.0.0+build.5"]) {
+			write("plugin.json", manifest({ version }));
+			write("package.json", JSON.stringify({ version }));
+			write("index.ts", 'await host.storage.set("key", 1);\n');
+			write("changelog.md", `# v${version}\n\n### Features\n\n- Prerelease.\n`);
+
+			const report = await runCheckPlugin({ dir });
+
+			expect(summary(report)).toEqual([[...TESTS_MISSING]]);
+		}
+	});
+
+	test("rejects a changelog heading whose prerelease suffix differs from the manifest version", async () => {
+		write("plugin.json", manifest({ version: "1.0.0-rc.1" }));
+		write("package.json", JSON.stringify({ version: "1.0.0-rc.1" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+		write("changelog.md", "# v1.0.0\n");
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			["CHANGELOG_VERSION_MISMATCH", "changelog.md must declare '# v1.0.0-rc.1' (found '# v1.0.0')"],
+			[...TESTS_MISSING],
+		]);
+	});
+
 	test("allows a documented forbidden API only on the same line", async () => {
 		setup();
 		write("index.ts", 'const response = fetch("https://example.com"); // check-plugin: allow fixture probe\n');

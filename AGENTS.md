@@ -11,7 +11,7 @@ and the author-facing plugin checker in `scripts/`. Load the
 bun install
 bun run check-plugin [--dir plugins/<id>] [--strict-tests]   # one plugin; with no --dir inside a plugin dir it checks that plugin, at the repo root it scans plugins/ + test-plugins/, elsewhere it reports the missing plugin.json and stops
 bun run build-catalog   # zip every plugin + write dist/reelvault-catalog.json (WRITE-heavy; Tier 3 only)
-bun run test            # bun test scripts/  (catalog/checker tests; accepts a file: bun test scripts/<file>.test.ts)
+bun run test            # bun test scripts/ plugins/ test-plugins/  (catalog/checker, official-plugin and test-plugin suites; accepts a file: bun test scripts/<file>.test.ts)
 bun run lint            # biome check . && oxlint --type-aware (read-only)
 bun run lint:fix        # biome check --write . (scope it: bunx biome check --write <files>)
 bun run check-types     # tsc for this repo AND every plugins/*/tsconfig.json (+ ui) — whole-repo by design
@@ -27,7 +27,7 @@ Classify **your** changes (`git status --porcelain`); unrelated WIP is not yours
 | --- | --- | --- |
 | 0 Docs only | a plugin `README.md`/`changelog.md`, this guide, comments | Nothing. No check-plugin/test/types/build-catalog. Verify any link/path/command name you touched exists. |
 | 1 Isolated | one plugin's source + its test, or one `scripts/*.test.ts` subject | that plugin's tests (`bun test <file>` — co-located `*.test.ts` under `plugins/<id>/src/`, or the owning `scripts/<subject>.test.ts`; find with `rg -l <subject> scripts plugins`) + `bun run check-plugin --dir plugins/<id>` + scoped biome/oxlint on changed files |
-| 2 Behavior | a plugin operation (route/event/job/UI) or a shared checker/catalog script | Tier 1 + `bun run check-types` if types or shared scripts changed + `bun run test` (scripts suite) if `scripts/` (non-e2e) changed |
+| 2 Behavior | a plugin operation (route/event/job/UI) or a shared checker/catalog script | Tier 1 + `bun run check-types` if types or shared scripts changed + full `bun run test` if `scripts/` (non-e2e), `plugins/` or `test-plugins/` changed |
 | 3 Release/shared | version bump, `plugin.json`/`ui.json` surface, deps/lockfile, `build-catalog`, checker rules, SDK bump | Tier 2 + `bun run build-catalog` + full `bun run test` + `bun run lint` + `bun run deadcode`. e2e (`scripts/e2e/`) only when the task names it — it needs a running stack. |
 
 Rules:

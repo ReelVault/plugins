@@ -1,3 +1,4 @@
+import { PLUGIN_STORAGE_KEY_PATTERN } from "@reelvault/sdk/common";
 import { definePlugin } from "@reelvault/sdk/plugin";
 import { config } from "./config";
 import { deleteRefusal, isVisibleTo, statusAfterVote, type VoteRules } from "./src/moderation";
@@ -7,6 +8,7 @@ import {
 	isSegmentType,
 	MAX_ADMIN_PAGE_SIZE,
 	MAX_LABEL_LENGTH,
+	MAX_MEDIA_FILE_ID_LENGTH,
 	MAX_VOTES_PER_SEGMENT,
 	SegmentStore,
 } from "./src/segment-store";
@@ -14,6 +16,10 @@ import type { CreateSegmentRequest, SegmentSubmission, SegmentType, UpdateSegmen
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isValidMediaFileId(value: string): boolean {
+	return value.length <= MAX_MEDIA_FILE_ID_LENGTH && PLUGIN_STORAGE_KEY_PATTERN.test(value);
 }
 
 type ParseResult<T> = { ok: true; data: T } | { ok: false; code: "segment.invalid" | "segment.label_too_long" };
@@ -195,6 +201,9 @@ export default definePlugin(config, {
 				if (!mediaFileId) {
 					return { status: 400, body: { code: "segment.media_required" } };
 				}
+				if (!isValidMediaFileId(mediaFileId)) {
+					return { status: 400, body: { code: "segment.invalid" } };
+				}
 
 				const result = await store.withMediaFileLock(mediaFileId, async () => {
 					const segments = await store.loadSegments(mediaFileId);
@@ -297,6 +306,9 @@ export default definePlugin(config, {
 				if (!(segmentId && mediaFileId && voteData)) {
 					return { status: 400, body: { code: "segment.vote_params_required" } };
 				}
+				if (!isValidMediaFileId(mediaFileId)) {
+					return { status: 400, body: { code: "segment.invalid" } };
+				}
 
 				const voted = await store.withMediaFileLock(mediaFileId, async () => {
 					const segments = await store.loadSegments(mediaFileId);
@@ -395,6 +407,9 @@ export default definePlugin(config, {
 				if (!(segmentId && mediaFileId)) {
 					return { status: 400, body: { code: "segment.params_required" } };
 				}
+				if (!isValidMediaFileId(mediaFileId)) {
+					return { status: 400, body: { code: "segment.invalid" } };
+				}
 
 				const wasApproved = await store.withMediaFileLock(mediaFileId, async () => {
 					const segments = await store.loadSegments(mediaFileId);
@@ -468,6 +483,9 @@ export default definePlugin(config, {
 				if (!(segmentId && mediaFileId)) {
 					return { status: 400, body: { code: "segment.params_required" } };
 				}
+				if (!isValidMediaFileId(mediaFileId)) {
+					return { status: 400, body: { code: "segment.invalid" } };
+				}
 				if (!parsed.ok) {
 					return { status: 400, body: { code: parsed.code } };
 				}
@@ -537,6 +555,9 @@ export default definePlugin(config, {
 
 				if (!(segmentId && mediaFileId)) {
 					return { status: 400, body: { code: "segment.params_required" } };
+				}
+				if (!isValidMediaFileId(mediaFileId)) {
+					return { status: 400, body: { code: "segment.invalid" } };
 				}
 
 				return await store.withMediaFileLock(mediaFileId, async () => {

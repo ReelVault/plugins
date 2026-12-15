@@ -62,13 +62,12 @@ async function main(): Promise<void> {
 		trailersUp ? undefined : "trailers not installed (upload rate-limited earlier)",
 	);
 
-	await suite.case("oversized body to plugin route is rejected or handled", async (s) => {
-		const big = "x".repeat(1_500_000);
-		const response = await admin.post<object>("/v1/ext/org.reelvault.trailers/cache-all", { body: { blob: big } });
-		s.expect(
-			response.status === 413 || response.status === 400 || response.status === 422 || response.status === 200,
-			`oversized -> ${response.status}`,
-		);
+	await suite.case("oversized body to plugin route is rejected", async (s) => {
+		const big = "x".repeat(2_500_000);
+		const response = await admin.post<object>("/v1/ext/org.reelvault.requests/requests", {
+			body: { title: big, mediaType: "movie" },
+		});
+		s.expect(response.status === 413 || response.status === 400, `oversized -> ${response.status} ${JSON.stringify(response.body)}`);
 	});
 
 	await suite.case("injection-ish and unicode queries do not crash", async (s) => {

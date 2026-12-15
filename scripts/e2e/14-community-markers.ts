@@ -53,7 +53,7 @@ async function main(): Promise<void> {
 		s.expect(response.status === 404, `expected 404, got ${response.status} ${JSON.stringify(response.body)}`);
 	});
 
-	await suite.case("intro segment is created and instantly approved (threshold 1)", async (s) => {
+	await suite.case("intro segment starts pending and another user's upvote approves it (threshold 1)", async (s) => {
 		const response = await userA.post<PublicSegment>(`${base}/segments`, {
 			mediaFileId,
 			type: "intro",
@@ -63,8 +63,16 @@ async function main(): Promise<void> {
 		});
 		s.expect(response.status === 201, `POST /segments -> ${response.status} ${JSON.stringify(response.body)}`);
 		const segment = response.body;
-		s.expect(segment.status === "approved", `segment status: ${segment.status}`);
+		s.expect(segment.status === "pending", `segment status: ${segment.status}`);
+		s.expect(segment.score === 0, `segment score: ${segment.score}`);
 		s.expect(Boolean(segment.id), "segment id missing");
+		const vote = await userB.post<PublicSegment>(`${base}/segments/vote?id=${segment.id}&mediaFileId=${mediaFileId}`, {
+			body: { value: 1 },
+		});
+		s.expect(vote.status === 200, `upvote -> ${vote.status} ${JSON.stringify(vote.body)}`);
+		const listed = await userA.get<{ segments?: PublicSegment[] }>(`${base}/segments`, { mediaFileId });
+		const updated = asSegments(listed.body).find((item) => item.id === segment.id);
+		s.expect(updated?.status === "approved", `segment should be approved after upvote, got ${updated?.status}`);
 	});
 
 	await suite.case("public projection hides voter identities", async (s) => {
@@ -138,11 +146,20 @@ async function main(): Promise<void> {
 		const segment = created.body;
 		s.expect(segment.status === "pending", `highlight should be pending, got ${segment.status}`);
 		s.expect(segment.endSeconds === segment.startSeconds, "highlight end should equal start");
-		const vote = await userB.post<object>(`${base}/segments/vote?id=${segment.id}&mediaFileId=${mediaFileId}`, { value: 1 });
-		s.expect(vote.status === 200 || !(vote.body as { error?: string }).error, `vote -> ${vote.status} ${JSON.stringify(vote.body)}`);
+		const vote = await userB.post<PublicSegment>(`${base}/segments/vote?id=${segment.id}&mediaFileId=${mediaFileId}`, {
+			body: { value: 1 },
+		});
+		s.expect(vote.status === 200, `first vote -> ${vote.status} ${JSON.stringify(vote.body)}`);
+		s.expect(vote.body.status === "pending", `segment should still be pending after one upvote, got ${vote.body.status}`);
+		const secondVote = await admin.post<PublicSegment>(`${base}/segments/vote?id=${segment.id}&mediaFileId=${mediaFileId}`, {
+			cookie: state.adminCookie,
+			body: { value: 1 },
+		});
+		s.expect(secondVote.status === 200, `second vote -> ${secondVote.status} ${JSON.stringify(secondVote.body)}`);
+		s.expect(secondVote.body.status === "approved", `segment should be approved after two votes, got ${secondVote.body.status}`);
 		const after = await userA.get<{ segments?: PublicSegment[] }>(`${base}/segments`, { mediaFileId });
 		const updated = asSegments(after.body).find((item) => item.id === segment.id);
-		s.expect(updated?.status === "approved", `segment should be approved after upvote, got ${updated?.status}`);
+		s.expect(updated?.status === "approved", `segment should be approved after upvotes, got ${updated?.status}`);
 		const restore = await admin.put("/v1/admin/plugins/org.reelvault.community-markers/config", {
 			cookie: state.adminCookie,
 			body: { approvalThreshold: 1, autoApprove: false, rejectionThreshold: -2 },
@@ -150,7 +167,7 @@ async function main(): Promise<void> {
 		s.expect(restore.status === 200, `restore thresholds -> ${restore.status}`);
 	});
 
-	await suite.case("rejection flow: downvotes reject segment", async (s) => {
+	await suite.case("downvotes hide segment at the default hide threshold", async (s) => {
 		const created = await userA.post<PublicSegment>(`${base}/segments`, {
 			mediaFileId,
 			type: "recap",
@@ -163,7 +180,7 @@ async function main(): Promise<void> {
 		await admin.post(`${base}/segments/vote?id=${segment.id}&mediaFileId=${mediaFileId}`, { body: { value: -1 } });
 		const after = await userA.get<{ segments?: PublicSegment[] }>(`${base}/segments`, { mediaFileId });
 		const updated = asSegments(after.body).find((item) => item.id === segment.id);
-		s.expect(updated?.status === "rejected", `segment should be rejected, got ${updated?.status}`);
+		s.expect(updated?.status === "hidden", `segment should be hidden after two downvotes, got ${updated?.status}`);
 	});
 
 	await suite.case("admin listing shows all files", async (s) => {

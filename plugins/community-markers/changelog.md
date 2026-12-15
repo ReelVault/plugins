@@ -8,6 +8,9 @@
 ### Fixes
 
 - **Invalid segment times are refused** — non-finite, negative, reversed and over-duration ranges are rejected with clear error codes instead of being stored as `null`, and administrator edits apply the same validation.
+- **Legacy marker migration keeps unreadable data** — legacy segment arrays that cannot be fully migrated because of entry limits or invalid entries stay in storage with a warning instead of being deleted.
+- **Stale file indexes no longer hide new segments** — creating a segment when the file index contains stale keys compacts them so the new segment stays listed.
+- **Malformed media identifiers are rejected cleanly** — segment requests with a malformed media file id return a validation error instead of a storage error.
 
 # v1.0.2
 

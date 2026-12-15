@@ -7,7 +7,7 @@
  * notes stay in the file.
  */
 const LINE_SPLIT_PATTERN = /\r?\n/;
-const VERSION_HEADING_PATTERN = /^# v(\d+\.\d+\.\d+)$/;
+const VERSION_HEADING_PATTERN = /^# v(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?)$/;
 const UNRELEASED_HEADING = "# Unreleased";
 const HEADING_PREFIX = "# ";
 
