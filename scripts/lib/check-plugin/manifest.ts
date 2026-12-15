@@ -5,6 +5,7 @@ import {
 	PLUGIN_CONTRIBUTION_LIMITS,
 	PLUGIN_CSP_DIRECTIVE_SET,
 	PLUGIN_HOST_NAME_PATTERN,
+	PLUGIN_HTTP_METHODS,
 	PLUGIN_ID_PATTERN,
 	PLUGIN_MANIFEST_MAX_CONFLICTS,
 	PLUGIN_MANIFEST_MAX_DEPENDENCIES,
@@ -41,6 +42,7 @@ import {
 const FIELD_ROOT_PATTERN = /[.[]/;
 const HOST_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"]);
 const PROVIDER_KINDS: ReadonlySet<string> = new Set(PLUGIN_PROVIDER_KINDS);
+const PLUGIN_HTTP_METHOD_SET: ReadonlySet<string> = new Set(PLUGIN_HTTP_METHODS);
 
 const KNOWN_FIELDS: ReadonlySet<string> = new Set([
 	"id",
@@ -399,8 +401,10 @@ function checkRoutes(value: unknown, ctx: Context): number {
 	const count = checkContributionLimit(value, "contributes.routes", PLUGIN_CONTRIBUTION_LIMITS.routes, ctx);
 	const seen = new Set<string>();
 	contributionEntry(value, "contributes.routes", ctx, (entry, field) => {
-		if (!(nonEmptyString(entry.method) && nonEmptyString(entry.path) && entry.path.startsWith("/")))
-			addContributionError(`${field} has an invalid method or path`, field, ctx);
+		if (typeof entry.method !== "string" || !PLUGIN_HTTP_METHOD_SET.has(entry.method))
+			addContributionError(`${field}.method must be one of ${PLUGIN_HTTP_METHODS.join(", ")}`, `${field}.method`, ctx);
+		if (!(nonEmptyString(entry.path) && entry.path.startsWith("/")))
+			addContributionError(`${field}.path must be a non-empty string starting with '/'`, `${field}.path`, ctx);
 		if (typeof entry.access !== "string" || !PLUGIN_ROUTE_ACCESS_LEVEL_SET.has(entry.access))
 			addContributionError(`${field}.access must be public, user or admin`, `${field}.access`, ctx);
 		const key = `${typeof entry.method === "string" ? entry.method.toUpperCase() : display(entry.method)}:${display(entry.path)}`;

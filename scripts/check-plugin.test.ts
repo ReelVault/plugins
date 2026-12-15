@@ -213,6 +213,58 @@ describe("check-plugin", () => {
 		]);
 	});
 
+	test("accepts every SDK plugin HTTP method on contributed routes", async () => {
+		setup();
+		write(
+			"plugin.json",
+			manifest({
+				contributes: {
+					routes: ["DELETE", "GET", "PATCH", "POST", "PUT"].map((method, index) => ({
+						method,
+						path: `/route${index}`,
+						access: "user",
+					})),
+				},
+			}),
+		);
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([[...TESTS_MISSING]]);
+		expect(report.errors).toBe(0);
+	});
+
+	test("rejects unsupported and lowercase contributed route methods", async () => {
+		setup();
+		write(
+			"plugin.json",
+			manifest({
+				contributes: {
+					routes: [
+						{ method: "FETCH", path: "/fetch", access: "user" },
+						{ method: "get", path: "/lowercase", access: "user" },
+					],
+				},
+			}),
+		);
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			[...TESTS_MISSING],
+			[
+				"MANIFEST_CONTRIBUTION_INVALID",
+				"manifest contributes.routes[0].method must be one of DELETE, GET, PATCH, POST, PUT (contributes.routes[0].method)",
+			],
+			[
+				"MANIFEST_CONTRIBUTION_INVALID",
+				"manifest contributes.routes[1].method must be one of DELETE, GET, PATCH, POST, PUT (contributes.routes[1].method)",
+			],
+		]);
+		expect(report.errors).toBe(2);
+		expect(report.ok).toBe(false);
+	});
+
 	test("rejects a bare fetch call and suggests the host API", async () => {
 		setup();
 		write("index.ts", 'const response = await fetch("https://example.com");\n');
