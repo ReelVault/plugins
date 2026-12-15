@@ -53,7 +53,7 @@ function tmdbResponse(input: string, requested: string[]): Response {
 
 async function createManager(storage: Record<string, unknown> = {}, requested: string[] = []) {
 	const config: Config = { apiKey: "test-key", preferredLanguage: "en-US" };
-	const host = createPluginTestHost(config);
+	const host = createPluginTestHost({ config });
 	// The SDK test host's default fetch is a stub; inject a local TMDB responder.
 	Object.assign(host.http, { fetch: (input: string | URL) => tmdbResponse(String(input), requested) });
 	for (const id of Object.keys(TITLES)) {

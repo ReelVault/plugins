@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ReelVaultPlugin } from "@reelvault/sdk/plugin";
 import { readStored } from "@reelvault/sdk/plugin";
 import { createPluginTestHost, type PluginRoomCapture } from "@reelvault/sdk/testing";
+import type { WatchTogetherConfig } from "./config";
 import plugin, { RoomStateSchema } from "./index";
 
 const CAPABILITIES = ["realtimeRooms", "httpRoute", "storage", "notification", "eventHandler"] as const;
@@ -12,14 +13,14 @@ const OUTSIDER_USER = { id: "outsider-1", role: "user" };
 const ROOM_ID_PATTERN = /^[a-z0-9]{16}$/;
 const underTest: ReelVaultPlugin = plugin;
 type Host = ReturnType<typeof createPluginTestHost>;
-type HostConfig = Parameters<typeof createPluginTestHost>[0];
+type HostConfig = Partial<WatchTogetherConfig>;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 async function setup(config: HostConfig = {}): Promise<Host> {
-	const host = createPluginTestHost({ declaredCapabilities: CAPABILITIES, ...config });
+	const host = createPluginTestHost({ declaredCapabilities: CAPABILITIES, config });
 	await underTest.setup(host);
 
 	return host;
@@ -113,7 +114,7 @@ describe("watch-together plugin", () => {
 		const joined = await host.callRoute("POST", `/rooms/${roomId}/join`, { user: GUEST_USER, body: {} });
 		expect(joined.status).toBe(200);
 
-		const view = await host.callRoute("GET", `/rooms/${roomId}`);
+		const view = await host.callRoute("GET", `/rooms/${roomId}`, { user: GUEST_USER });
 		expect(view.status).toBe(200);
 		expect(view.body).toMatchObject({ roomId, memberCount: 2, requireReady: true, allowChat: true });
 		if (!(isRecord(view.body) && Array.isArray(view.body.members))) throw new Error("bad room view");
@@ -146,7 +147,7 @@ describe("watch-together plugin", () => {
 
 		const transfer = await host.callRoute("POST", `/rooms/${roomId}/transfer`, { user: HOST_USER, body: { toUserId: GUEST_USER.id } });
 		expect(transfer.status).toBe(200);
-		const view = await host.callRoute("GET", `/rooms/${roomId}`);
+		const view = await host.callRoute("GET", `/rooms/${roomId}`, { user: GUEST_USER });
 		expect(isRecord(view.body) && view.body.hostUserId).toBe(GUEST_USER.id);
 	});
 
@@ -165,7 +166,7 @@ describe("watch-together plugin", () => {
 			expect(response.status).toBe(200);
 		}
 
-		const view = await host.callRoute("GET", `/rooms/${roomId}`);
+		const view = await host.callRoute("GET", `/rooms/${roomId}`, { user: GUEST_USER });
 		if (!(isRecord(view.body) && Array.isArray(view.body.chat))) throw new Error("bad room view");
 		expect(view.body.chat).toHaveLength(50);
 		expect(isRecord(view.body.chat.at(-1)) && view.body.chat.at(-1)?.text).toBe("msg-54");
@@ -221,9 +222,9 @@ describe("watch-together plugin", () => {
 		state.updatedAt = "2020-01-01T00:00:00.000Z";
 		await host.storage.set(`wt.room.${roomId}`, state);
 
-		expect((await host.callRoute("GET", `/rooms/${roomId}`)).status).toBe(404);
+		expect((await host.callRoute("GET", `/rooms/${roomId}`, { user: HOST_USER })).status).toBe(404);
 		expect(host.realtimeRoomClosures).toContainEqual({ roomId, reason: "expired" });
-		expect((await host.callRoute("GET", "/rooms")).body).toEqual({ rooms: [] });
+		expect((await host.callRoute("GET", "/rooms", { user: HOST_USER })).body).toEqual({ rooms: [] });
 	});
 
 	test("closes all rooms when the plugin is disabled", async () => {

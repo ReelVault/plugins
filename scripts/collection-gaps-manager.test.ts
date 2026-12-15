@@ -10,7 +10,7 @@ import type { TmdbCollectionPart } from "../plugins/tmdb/src/collection-gaps/col
 
 type Config = ConstructorParameters<typeof CollectionGapsService>[1];
 
-const CONFIG: Config = { apiKey: "test-key", language: "en-US", cacheHours: 12 };
+const CONFIG = { apiKey: "test-key", language: "en-US", cacheHours: 12 } satisfies Config;
 const COLLECTION_ID = 12;
 
 const COLLECTION_PAYLOAD = {
@@ -33,7 +33,7 @@ function tmdbResponse(input: string | URL, requested: string[]): Response {
 }
 
 function createService(requested: string[] = []) {
-	const host = createPluginTestHost({ ...CONFIG });
+	const host = createPluginTestHost({ config: CONFIG });
 	// The SDK test host's default fetch is a stub; inject a local TMDB responder.
 	Object.assign(host.http, { fetch: (input: string | URL) => tmdbResponse(input, requested) });
 

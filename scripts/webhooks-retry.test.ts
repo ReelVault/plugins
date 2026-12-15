@@ -19,7 +19,7 @@ const config: WebhooksConfig = {
 
 describe("webhook delivery", () => {
 	test("unload cancels a queued retry instead of letting its timer outlive the plugin", async () => {
-		const host = createPluginTestHost(config);
+		const host = createPluginTestHost({ config });
 		let attempts = 0;
 		Object.assign(host.http, {
 			fetch: () => {

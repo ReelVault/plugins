@@ -4,7 +4,7 @@ import plugin from "../plugins/community-markers/index";
 import type { Viewer, VoteRules } from "../plugins/community-markers/src/moderation";
 import { errorText, getMessages } from "../plugins/community-markers/ui/src/messages";
 
-const RULES: VoteRules = { approvalThreshold: 1, autoApprove: false, downvotesToHide: 2, rejectionThreshold: -2 };
+const RULES = { approvalThreshold: 1, autoApprove: false, downvotesToHide: 2, rejectionThreshold: -2 } satisfies VoteRules;
 
 const FILE = "file-1";
 const AUTHOR: Viewer = { id: "author", role: "user" };
@@ -27,7 +27,7 @@ interface ErrorBody {
 }
 
 async function startService() {
-	const host = createPluginTestHost({ ...RULES });
+	const host = createPluginTestHost({ config: RULES });
 	host.setMediaFile({ id: FILE, metadataId: "meta-1", fileName: "file-1.mkv", available: true });
 
 	// The SDK host stamps its own test-plugin id on markers; observe the lists the
