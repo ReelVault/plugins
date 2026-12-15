@@ -45,6 +45,25 @@ function setup(): void {
 	write("index.ts", 'await host.storage.set("key", 1);\n');
 }
 
+function repeated<T>(count: number, make: (index: number) => T): T[] {
+	return Array.from({ length: count }, (_, index) => make(index));
+}
+
+const PROVIDER_KINDS = ["metadata", "subtitle", "analyzer", "search", "discovery", "auth", "notification"] as const;
+
+function fullContributions(operationCount: number): Record<string, unknown> {
+	return {
+		operations: repeated(operationCount, (index) => ({ id: `op${index}`, phase: "before" })),
+		events: repeated(64, (index) => `event${index}`),
+		providers: PROVIDER_KINDS.flatMap((kind, kindIndex) =>
+			repeated(128, (index) => ({ id: `provider${kindIndex}provider${index}`, kind })),
+		),
+		routes: repeated(64, (index) => ({ method: "GET", path: `/route${index}`, access: "user" })),
+		jobs: repeated(64, (index) => `job${index}`),
+		services: repeated(32, (index) => ({ id: `org.reelvault.demo.svc${index}`, version: "1.0.0" })),
+	};
+}
+
 function summary(report: { readonly diagnostics: readonly Diagnostic[] }): Array<[string, string]> {
 	return report.diagnostics.map((diagnostic) => [diagnostic.code, diagnostic.message]);
 }
@@ -713,6 +732,98 @@ describe("check-plugin", () => {
 		const rejected = await runCheckPlugin({ dir });
 
 		expect(summary(rejected)).toEqual([["FORBIDDEN_API", "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)"]]);
+	});
+
+	test("accepts contribution lists at their caps and rejects each list one past its cap", async () => {
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+
+		const lists: Array<[string, number, (index: number) => unknown]> = [
+			["operations", 64, (index) => ({ id: `op${index}`, phase: "before" })],
+			["events", 64, (index) => `event${index}`],
+			["routes", 64, (index) => ({ method: "GET", path: `/route${index}`, access: "user" })],
+			["jobs", 64, (index) => `job${index}`],
+			["services", 32, (index) => ({ id: `org.reelvault.demo.svc${index}`, version: "1.0.0" })],
+		];
+		for (const [name, cap, make] of lists) {
+			write("plugin.json", manifest({ contributes: { [name]: repeated(cap, make) } }));
+			expect(summary(await runCheckPlugin({ dir })), `${name} at cap`).toEqual([[...TESTS_MISSING]]);
+
+			write("plugin.json", manifest({ contributes: { [name]: repeated(cap + 1, make) } }));
+			const over = await runCheckPlugin({ dir });
+			expect(summary(over), `${name} over cap`).toContainEqual([
+				"MANIFEST_CONTRIBUTION_INVALID",
+				`manifest contributes.${name} has too many entries (max ${cap}) (contributes.${name})`,
+			]);
+			expect(over.errors).toBe(1);
+		}
+	});
+
+	test("caps providers per kind and in total, accepting mixed kinds under the total", async () => {
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+
+		write(
+			"plugin.json",
+			manifest({ contributes: { providers: repeated(128, (index) => ({ id: `provider${index}`, kind: "metadata" })) } }),
+		);
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		write(
+			"plugin.json",
+			manifest({ contributes: { providers: repeated(129, (index) => ({ id: `provider${index}`, kind: "metadata" })) } }),
+		);
+		const perKind = await runCheckPlugin({ dir });
+		expect(summary(perKind)).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest contributes.providers has too many 'metadata' providers (max 128) (contributes.providers)",
+		]);
+		expect(perKind.errors).toBe(1);
+
+		write("plugin.json", manifest({ contributes: fullContributions(0) }));
+		// `fullContributions` with zero operations carries 896 mixed-kind providers: at the providers cap, under the 1184 total.
+		const mixed = await runCheckPlugin({ dir });
+		expect(summary(mixed)).toEqual([[...TESTS_MISSING]]);
+
+		const overTotal = manifest({
+			contributes: {
+				providers: [
+					...PROVIDER_KINDS.flatMap((kind, kindIndex) => repeated(128, (index) => ({ id: `provider${kindIndex}provider${index}`, kind }))),
+					{ id: "providerextra", kind: "metadata" },
+				],
+			},
+		});
+		write("plugin.json", overTotal);
+		const over = await runCheckPlugin({ dir });
+		expect(summary(over)).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest contributes.providers has too many entries (max 896) (contributes.providers)",
+		]);
+		expect(summary(over)).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest contributes.providers has too many 'metadata' providers (max 128) (contributes.providers)",
+		]);
+		expect(over.errors).toBe(2);
+	});
+
+	test("caps the total number of contributions, accepting the sum of every per-list cap", async () => {
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+
+		write("plugin.json", manifest({ contributes: fullContributions(64) }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		write("plugin.json", manifest({ contributes: fullContributions(65) }));
+		const over = await runCheckPlugin({ dir });
+		expect(summary(over)).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest contributes has too many entries (max 1184) (contributes)",
+		]);
+		expect(summary(over)).toContainEqual([
+			"MANIFEST_CONTRIBUTION_INVALID",
+			"manifest contributes.operations has too many entries (max 64) (contributes.operations)",
+		]);
+		expect(over.errors).toBe(2);
 	});
 
 	test("emits machine-readable diagnostics with severity in JSON mode", async () => {

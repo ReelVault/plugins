@@ -1,14 +1,19 @@
 /** Manifest v1/v2 checks. Codes and messages are stable output, not internal details. */
 import {
 	PLUGIN_CAPABILITY_SET,
+	PLUGIN_CHECKSUM_PATTERN,
+	PLUGIN_CONTRIBUTION_LIMITS,
 	PLUGIN_CSP_DIRECTIVE_SET,
+	PLUGIN_HOST_NAME_PATTERN,
 	PLUGIN_ID_PATTERN,
 	PLUGIN_OPERATION_ID_PATTERN,
 	PLUGIN_OPERATION_PHASE_LIST,
 	PLUGIN_OPERATION_PHASE_SET,
+	PLUGIN_PROVIDER_KIND_MAXIMA,
 	PLUGIN_PROVIDER_KINDS,
 	PLUGIN_QUOTA_MAX,
 	PLUGIN_ROUTE_ACCESS_LEVEL_SET,
+	PLUGIN_SIGNATURE_PATTERN,
 	SERVICE_ID_PATTERN,
 } from "@reelvault/sdk/plugin";
 import {
@@ -25,9 +30,6 @@ import {
 	stringList,
 } from "./common";
 
-const CHECKSUM_PATTERN = /^sha256-[a-f0-9]{64}$/;
-const SIGNATURE_PATTERN = /^[A-Za-z0-9_-]{32,512}$/;
-const HOST_NAME_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
 const FIELD_ROOT_PATTERN = /[.[]/;
 const HOST_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"]);
 const PROVIDER_KINDS: ReadonlySet<string> = new Set(PLUGIN_PROVIDER_KINDS);
@@ -137,8 +139,8 @@ export function checkManifest(doc: JsonDocument, add: AddDiagnostic): ManifestSn
 	checkDependencies(m, ctx);
 	checkHosts(m.hosts, ctx);
 	checkQuotas(m.quotas, ctx);
-	checkDigest(m.checksum, "checksum", CHECKSUM_PATTERN, "sha256-<64 lowercase hex chars>", ctx);
-	checkDigest(m.signature, "signature", SIGNATURE_PATTERN, "base64url (32-512 chars)", ctx);
+	checkDigest(m.checksum, "checksum", PLUGIN_CHECKSUM_PATTERN, "sha256-<64 lowercase hex chars>", ctx);
+	checkDigest(m.signature, "signature", PLUGIN_SIGNATURE_PATTERN, "base64url (32-512 chars)", ctx);
 	checkCsp(m.csp, ctx);
 
 	for (const field of Object.keys(m)) {
@@ -265,14 +267,24 @@ function checkContributions(value: unknown, ctx: Context): void {
 		return;
 	}
 
-	checkOperationContributions(value.operations, ctx);
-	checkContributionIds(value.events, "contributes.events", ctx);
-	checkProviders(value.providers, ctx);
-	checkRoutes(value.routes, ctx);
-	checkContributionIds(value.jobs, "contributes.jobs", ctx);
+	let total = checkOperationContributions(value.operations, ctx);
+	total += checkContributionIds(value.events, "contributes.events", PLUGIN_CONTRIBUTION_LIMITS.events, ctx);
+	total += checkProviders(value.providers, ctx);
+	total += checkRoutes(value.routes, ctx);
+	total += checkContributionIds(value.jobs, "contributes.jobs", PLUGIN_CONTRIBUTION_LIMITS.jobs, ctx);
 	if (value.ui !== undefined && !(nonEmptyString(value.ui) && isRelativeEntry(value.ui)))
 		addContributionError("contributes.ui must be a relative path starting with './'", "contributes.ui", ctx);
-	checkServices(value.services, "contributes.services", ctx);
+	total += checkServices(value.services, "contributes.services", ctx, PLUGIN_CONTRIBUTION_LIMITS.services);
+	if (total > PLUGIN_CONTRIBUTION_LIMITS.total)
+		addContributionError(`contributes has too many entries (max ${PLUGIN_CONTRIBUTION_LIMITS.total})`, "contributes", ctx);
+}
+
+/** Reports a list longer than its SDK cap and returns its raw length for the total cap (0 when not an array). */
+function checkContributionLimit(value: unknown, field: string, max: number, ctx: Context): number {
+	const count = isArray(value) ? value.length : 0;
+	if (count > max) addContributionError(`${field} has too many entries (max ${max})`, field, ctx);
+
+	return count;
 }
 
 function addContributionError(message: string, field: string, ctx: Context): void {
@@ -301,8 +313,9 @@ function contributionEntry(
 	}
 }
 
-function checkOperationContributions(value: unknown, ctx: Context): void {
-	if (value === undefined) return;
+function checkOperationContributions(value: unknown, ctx: Context): number {
+	if (value === undefined) return 0;
+	const count = checkContributionLimit(value, "contributes.operations", PLUGIN_CONTRIBUTION_LIMITS.operations, ctx);
 	const seen = new Set<string>();
 	contributionEntry(value, "contributes.operations", ctx, (entry, field) => {
 		const id = entry.id;
@@ -316,38 +329,56 @@ function checkOperationContributions(value: unknown, ctx: Context): void {
 		if (seen.has(key)) addContributionError(`${field} is registered more than once`, field, ctx);
 		seen.add(key);
 	});
+
+	return count;
 }
 
-function checkContributionIds(value: unknown, field: string, ctx: Context): void {
-	if (value === undefined) return;
+function checkContributionIds(value: unknown, field: string, max: number, ctx: Context): number {
+	if (value === undefined) return 0;
+	const count = checkContributionLimit(value, field, max, ctx);
 	const items = stringList(value);
 	if (!items) {
 		addContributionError(`${field} must be an array of non-empty strings`, field, ctx);
-		return;
+
+		return count;
 	}
 	const seen = new Set<string>();
 	for (const item of items) {
 		if (seen.has(item)) addContributionError(`${field} repeats '${item}'`, field, ctx);
 		seen.add(item);
 	}
+
+	return count;
 }
 
-function checkProviders(value: unknown, ctx: Context): void {
-	if (value === undefined) return;
+function checkProviders(value: unknown, ctx: Context): number {
+	if (value === undefined) return 0;
+	const count = checkContributionLimit(value, "contributes.providers", PLUGIN_CONTRIBUTION_LIMITS.providers, ctx);
 	const seen = new Set<string>();
+	const perKind = new Map<string, number>();
 	contributionEntry(value, "contributes.providers", ctx, (entry, field) => {
 		if (!(nonEmptyString(entry.id) && PLUGIN_OPERATION_ID_PATTERN.test(entry.id)))
 			addContributionError(`${field}.id is not a valid provider id`, field, ctx);
 		if (typeof entry.kind !== "string" || !PROVIDER_KINDS.has(entry.kind))
 			addContributionError(`${field}.kind must be one of ${[...PROVIDER_KINDS].join(", ")}`, `${field}.kind`, ctx);
+		if (typeof entry.kind === "string" && PROVIDER_KINDS.has(entry.kind)) perKind.set(entry.kind, (perKind.get(entry.kind) ?? 0) + 1);
 		const key = `${display(entry.id)}:${display(entry.kind)}`;
 		if (seen.has(key)) addContributionError(`${field} is registered more than once`, field, ctx);
 		seen.add(key);
 	});
+	for (const kind of PLUGIN_PROVIDER_KINDS) {
+		const kindCount = perKind.get(kind) ?? 0;
+		const max = PLUGIN_PROVIDER_KIND_MAXIMA[kind];
+		if (kindCount > max)
+			addContributionError(`contributes.providers has too many '${kind}' providers (max ${max})`, "contributes.providers", ctx);
+	}
+
+	return count;
 }
 
-function checkRoutes(value: unknown, ctx: Context): void {
-	if (value === undefined) return;
+function checkRoutes(value: unknown, ctx: Context): number {
+	if (value === undefined) return 0;
+	const count = checkContributionLimit(value, "contributes.routes", PLUGIN_CONTRIBUTION_LIMITS.routes, ctx);
 	const seen = new Set<string>();
 	contributionEntry(value, "contributes.routes", ctx, (entry, field) => {
 		if (!(nonEmptyString(entry.method) && nonEmptyString(entry.path) && entry.path.startsWith("/")))
@@ -358,10 +389,14 @@ function checkRoutes(value: unknown, ctx: Context): void {
 		if (seen.has(key)) addContributionError(`${field} is registered more than once`, field, ctx);
 		seen.add(key);
 	});
+
+	return count;
 }
 
-function checkServices(value: unknown, field: string, ctx: Context): void {
-	if (value === undefined) return;
+function checkServices(value: unknown, field: string, ctx: Context, max?: number): number {
+	if (value === undefined) return 0;
+	let count = isArray(value) ? value.length : 0;
+	if (max !== undefined) count = checkContributionLimit(value, field, max, ctx);
 	const seen = new Set<string>();
 	contributionEntry(value, field, ctx, (entry, itemField) => {
 		if (!(nonEmptyString(entry.id) && SERVICE_ID_PATTERN.test(entry.id)))
@@ -371,6 +406,8 @@ function checkServices(value: unknown, field: string, ctx: Context): void {
 		if (seen.has(display(entry.id))) addContributionError(`${itemField} repeats a service id`, itemField, ctx);
 		seen.add(display(entry.id));
 	});
+
+	return count;
 }
 
 function checkDependencies(m: Record<string, unknown>, ctx: Context): void {
@@ -461,7 +498,7 @@ function checkHosts(value: unknown, ctx: Context): void {
 				url.hash ||
 				url.username ||
 				url.password ||
-				!HOST_NAME_PATTERN.test(url.hostname)
+				!PLUGIN_HOST_NAME_PATTERN.test(url.hostname)
 			)
 				hostError(index, host, ctx);
 		} catch {
