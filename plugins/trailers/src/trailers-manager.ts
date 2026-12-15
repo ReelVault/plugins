@@ -4,7 +4,13 @@ import type { TrailerInfo, TrailersStats } from "../types";
 import { TmdbTrailersClient } from "./tmdb-trailers.client";
 
 const COUNTS_KEY = "trailers_counts";
-/** Storage keys cannot exceed this length; longer raw keys keep a hash of the full input instead of colliding after truncation. */
+/** Where earlier versions kept every cached trailer id; dropped once the counts are recountable without it. */
+const LEGACY_INDEX_KEY = "trailers_index";
+/**
+ * This plugin's storage-key budget (the host allows 128; keys cached by earlier versions were cut at
+ * 100, so that form stays reachable). Longer raw keys keep a hash of the full input instead of
+ * colliding after truncation.
+ */
 const MAX_STORAGE_KEY_LENGTH = 100;
 
 /** How long a title without a trailer is remembered before TMDB is asked again. */
@@ -281,6 +287,7 @@ export class TrailersManager {
 			if (isTrailerInfo(item)) counts = countTrailer(counts, item.mediaType);
 		}
 		await this.host.storage.set(COUNTS_KEY, counts);
+		await this.host.storage.delete(LEGACY_INDEX_KEY);
 		return counts;
 	}
 }

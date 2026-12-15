@@ -103,6 +103,16 @@ describe("trailers manager", () => {
 		expect(requested).toEqual(["/3/movie/7/videos"]);
 	});
 
+	test("a recount drops the legacy trailers index", async () => {
+		const { manager, host } = await createManager({
+			trailers_index: ["meta-a"],
+			"trailer_meta_meta-a": { metadataId: "meta-a", mediaType: "movie", trailerKey: "k1" },
+		});
+
+		expect(await manager.getStats()).toEqual({ cachedCount: 1, moviesCount: 1, showsCount: 0 });
+		expect(await host.storage.get("trailers_index")).toBeUndefined();
+	});
+
 	test("stats stay correct past the number of trailers that overflowed the old single index value", async () => {
 		const seeded: Record<string, unknown> = {};
 		for (let index = 0; index < 2_000; index += 1) {

@@ -253,7 +253,13 @@ async function checkTests(pluginDir: string, strict: boolean, add: ReturnType<ty
 	const files = await sourceFiles(pluginDir, pluginDir);
 	if (files.some((path) => TEST_FILE_PATTERN.test(basename(path)))) return;
 
-	add("plugin.json", 1, strict ? "error" : "warning", "TESTS_MISSING", "no *.test.ts found next to the plugin or in its test folder");
+	add(
+		"plugin.json",
+		1,
+		strict ? "error" : "warning",
+		"TESTS_MISSING",
+		"no *.test.ts, *.test.tsx, *.spec.ts or *.spec.tsx found next to the plugin or in its test folder",
+	);
 }
 
 export function formatReport(report: CheckReport, json: boolean): string {

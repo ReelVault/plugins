@@ -61,8 +61,10 @@ export interface RequestsSummary {
 /**
  * One shelf entry of the dashboard "coming soon" section. Deliberately only
  * what the shelf renders and links with: requester identity and private
- * fields (notes, overview, internal ids) never leave the plugin per caller,
- * because the section shows every user's requests to any signed-in caller.
+ * fields (notes, overview, matched metadata id) never leave the plugin per
+ * caller, because the section shows every user's requests to any signed-in
+ * caller. The one exception is `id`, the opaque request UUID the shelf uses
+ * as its render key; it identifies the request, not the requester.
  */
 export interface ComingSoonItem {
 	id: string;

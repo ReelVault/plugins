@@ -322,11 +322,39 @@ export class RequestsManager {
 	private async migrateLegacyList(): Promise<void> {
 		try {
 			const legacy = await this.host.storage.get(LEGACY_LIST_KEY);
-			if (!isMediaRequestArray(legacy)) return;
+			if (legacy === undefined) return;
+			if (!Array.isArray(legacy)) {
+				this.host.logger.warn("Keeping invalid legacy media request storage", { key: LEGACY_LIST_KEY });
+				return;
+			}
 
-			for (const request of legacy) await this.host.storage.set(this.requestKey(request.id), request);
-			const legacyIds = legacy.map((request) => request.id);
-			await this.host.storage.update(INDEX_KEY, (current) => mergeIds(current, legacyIds));
+			// One malformed entry must not hide the valid ones: move what validates, then rewrite the
+			// legacy value to hold only the malformed entries. Keeping the migrated snapshot in it would
+			// replay it on every restart, reverting newer writes and resurrecting deleted requests.
+			const valid: MediaRequest[] = [];
+			const malformed: unknown[] = [];
+			for (const item of legacy) {
+				if (isMediaRequest(item)) valid.push(item);
+				else malformed.push(item);
+			}
+
+			for (const request of valid) await this.host.storage.set(this.requestKey(request.id), request);
+			if (valid.length > 0) {
+				const legacyIds = valid.map((request) => request.id);
+				await this.host.storage.update(INDEX_KEY, (current) => mergeIds(current, legacyIds));
+			}
+			if (malformed.length > 0) {
+				// A value holding only malformed entries was already shrunk (and reported) by an earlier
+				// run: leave it untouched and stay silent instead of rewriting and warning on every restart.
+				if (valid.length > 0) {
+					this.host.logger.warn(
+						"Skipped malformed legacy media requests during migration; keeping only the malformed entries in the legacy value",
+						{ malformedCount: malformed.length },
+					);
+					await this.host.storage.set(LEGACY_LIST_KEY, malformed);
+				}
+				return;
+			}
 			await this.host.storage.delete(LEGACY_LIST_KEY);
 		} catch (error) {
 			this.migration = undefined;
@@ -337,10 +365,6 @@ export class RequestsManager {
 
 function isMediaRequest(value: unknown): value is MediaRequest {
 	return typeof value === "object" && value !== null && "id" in value && typeof value.id === "string";
-}
-
-function isMediaRequestArray(value: unknown): value is MediaRequest[] {
-	return Array.isArray(value) && value.every((item) => isMediaRequest(item));
 }
 
 function isStringArray(value: unknown): value is string[] {

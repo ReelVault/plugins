@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
 import type { MediaRequestsConfig } from "../plugins/media-requests/config";
 import plugin from "../plugins/media-requests/index";
@@ -12,6 +12,19 @@ const bob: MediaRequestUser = { userId: "bob" };
 
 function config(overrides: Partial<MediaRequestsConfig> = {}): MediaRequestsConfig {
 	return { autoApprove: false, notifyOnAvailable: false, maxActiveRequestsPerUser: 10, showDashboardSection: true, ...overrides };
+}
+
+function legacyRequest(id: string, title: string, createdAt: string): MediaRequest {
+	return {
+		id,
+		title,
+		mediaType: "movie",
+		year: 1999,
+		requestedBy: { userId: "alice", userName: "Alice" },
+		status: "approved",
+		createdAt,
+		updatedAt: createdAt,
+	};
 }
 
 describe("media request manager", () => {
@@ -133,6 +146,100 @@ describe("media request manager", () => {
 		expect(await host.storage.get("requests_list")).toBeUndefined();
 		expect(await host.storage.get("media_request_legacy-1")).toEqual(legacy);
 		expect((await manager.listRequests()).map((request) => request.id)).toEqual(["legacy-1"]);
+	});
+
+	test("migrates the valid legacy entries when another entry is malformed, reports it and shrinks the legacy value to the malformed entries", async () => {
+		const host = createPluginTestHost();
+		const first = legacyRequest("legacy-1", "First legacy", "2024-01-01T00:00:00.000Z");
+		const second = legacyRequest("legacy-2", "Second legacy", "2024-01-02T00:00:00.000Z");
+		const legacyValue: unknown[] = [first, { title: "no id" }, second];
+		await host.storage.set("requests_list", legacyValue);
+		const warn = spyOn(host.logger, "warn");
+		const manager = new RequestsManager(host, config());
+
+		expect((await manager.getAllRequests()).map((request) => request.id)).toEqual(["legacy-1", "legacy-2"]);
+		expect(await host.storage.get("media_request_legacy-1")).toEqual(first);
+		expect(await host.storage.get("media_request_legacy-2")).toEqual(second);
+		// The malformed entry could not be migrated, so only it stays in the legacy value for inspection;
+		// the migrated entries are gone from it, so a restart cannot replay the snapshot over newer writes.
+		expect(await host.storage.get("requests_list")).toEqual([{ title: "no id" }]);
+		expect(warn).toHaveBeenCalledTimes(1);
+
+		await manager.getAllRequests();
+		expect(warn).toHaveBeenCalledTimes(1);
+	});
+
+	test("a restart after a partial legacy migration does not replay the snapshot over newer writes", async () => {
+		const host = createPluginTestHost();
+		const first = legacyRequest("legacy-1", "First legacy", "2024-01-01T00:00:00.000Z");
+		const second = legacyRequest("legacy-2", "Second legacy", "2024-01-02T00:00:00.000Z");
+		await host.storage.set("requests_list", [first, { title: "no id" }, second]);
+
+		const manager = new RequestsManager(host, config());
+		expect((await manager.getAllRequests()).map((request) => request.id)).toEqual(["legacy-1", "legacy-2"]);
+		await manager.updateRequestStatus("legacy-1", "available");
+		await manager.deleteRequest("legacy-2", "alice");
+
+		// A new manager is a restart: it must not re-set the migrated entries or re-merge their ids,
+		// or the update would revert and the deleted request would be resurrected.
+		const warn = spyOn(host.logger, "warn");
+		const restarted = new RequestsManager(host, config());
+
+		expect((await restarted.getRequestById("legacy-1"))?.status).toBe("available");
+		expect(await restarted.getRequestById("legacy-2")).toBeNull();
+		expect((await restarted.listRequests()).map((request) => request.id)).toEqual(["legacy-1"]);
+		expect(await host.storage.get("requests_list")).toEqual([{ title: "no id" }]);
+		expect(warn).not.toHaveBeenCalled();
+	});
+
+	test("keeps a non-array legacy value and warns instead of silently hiding it", async () => {
+		const host = createPluginTestHost();
+		await host.storage.set("requests_list", { broken: true });
+		const warn = spyOn(host.logger, "warn");
+		const manager = new RequestsManager(host, config());
+
+		expect(await manager.getAllRequests()).toEqual([]);
+		expect(await host.storage.get("requests_list")).toEqual({ broken: true });
+		expect(warn).toHaveBeenCalledTimes(1);
+	});
+
+	test("retries an interrupted legacy migration on the next call", async () => {
+		const host = createPluginTestHost();
+		const first = legacyRequest("legacy-1", "First legacy", "2024-01-01T00:00:00.000Z");
+		const second = legacyRequest("legacy-2", "Second legacy", "2024-01-02T00:00:00.000Z");
+		await host.storage.set("requests_list", [first, second]);
+
+		// Fail the migration after its first per-request write, then heal storage.
+		const originalSet = host.storage.set.bind(host.storage);
+		let injected = false;
+		host.storage.set = (key: string, value: unknown): Promise<void> => {
+			if (!injected && key === "media_request_legacy-2") {
+				injected = true;
+				return Promise.reject(new Error("injected storage failure"));
+			}
+			return originalSet(key, value);
+		};
+		const manager = new RequestsManager(host, config());
+
+		await expect(manager.getAllRequests()).rejects.toThrow("injected storage failure");
+		host.storage.set = originalSet;
+
+		expect(await host.storage.get("requests_list")).toEqual([first, second]);
+		expect((await manager.getAllRequests()).map((request) => request.id)).toEqual(["legacy-1", "legacy-2"]);
+		expect(await host.storage.get("media_requests_index")).toEqual(["legacy-1", "legacy-2"]);
+		expect(await host.storage.get("requests_list")).toBeUndefined();
+	});
+
+	test("refuses a new request when the storage index is full", async () => {
+		const host = createPluginTestHost();
+		const fullIndex = Array.from({ length: 1_500 }, (_, index) => `req-${index}`);
+		await host.storage.set("media_requests_index", fullIndex);
+		const manager = new RequestsManager(host, config());
+
+		await expect(manager.createRequest({ title: "Over the cap", mediaType: "movie" }, alice)).rejects.toBeInstanceOf(RequestConflictError);
+		await expect(manager.createRequest({ title: "Over the cap", mediaType: "movie" }, alice)).rejects.toThrow("storage is full");
+		expect(await host.storage.get("media_requests_index")).toEqual(fullIndex);
+		expect(await host.storage.list("media_request_")).toEqual([]);
 	});
 
 	test("coming-soon exposes only the shelf fields, never who asked or their notes", async () => {

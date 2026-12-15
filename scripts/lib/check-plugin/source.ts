@@ -754,7 +754,7 @@ function routeAccessValue(tokens: TokenList, openIndex: number): string | undefi
 }
 
 function isMockOrUiHost(file: string): boolean {
-	return file.endsWith(".test.ts") || file === "ui" || file.startsWith("ui/");
+	return TEST_FILE_PATTERN.test(file) || file === "ui" || file.startsWith("ui/");
 }
 
 function knownHostMethod(namespace: string, method: string): boolean {

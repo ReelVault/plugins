@@ -6,7 +6,14 @@ import { PLUGIN_CAPABILITIES, PLUGIN_CSP_MAX_SOURCES, validateManifestDocument }
 import { createPluginTestHost } from "@reelvault/sdk/testing";
 import { formatReport, runCheckPlugin } from "./check-plugin";
 import type { Diagnostic } from "./lib/check-plugin/common";
-import { HOST_CAPABILITIES, MAX_SOURCE_FILE_BYTES, MAX_SOURCE_FILES, MAX_SOURCE_LINE_LENGTH, sourceFiles } from "./lib/check-plugin/source";
+import {
+	checkSource,
+	HOST_CAPABILITIES,
+	MAX_SOURCE_FILE_BYTES,
+	MAX_SOURCE_FILES,
+	MAX_SOURCE_LINE_LENGTH,
+	sourceFiles,
+} from "./lib/check-plugin/source";
 
 let dir: string;
 
@@ -116,13 +123,16 @@ function sdkHostSurface(): Map<string, string[]> {
 	return surface;
 }
 
-const TESTS_MISSING = ["TESTS_MISSING", "no *.test.ts found next to the plugin or in its test folder"] as const;
+const TESTS_MISSING = [
+	"TESTS_MISSING",
+	"no *.test.ts, *.test.tsx, *.spec.ts or *.spec.tsx found next to the plugin or in its test folder",
+] as const;
 const TESTS_MISSING_ERROR: Diagnostic = {
 	file: "plugin.json",
 	line: 1,
 	severity: "error",
 	code: "TESTS_MISSING",
-	message: "no *.test.ts found next to the plugin or in its test folder",
+	message: "no *.test.ts, *.test.tsx, *.spec.ts or *.spec.tsx found next to the plugin or in its test folder",
 };
 
 describe("check-plugin", () => {
@@ -939,6 +949,25 @@ describe("check-plugin", () => {
 		]);
 		expect(report.diagnostics.find((diagnostic) => diagnostic.code === "HOST_METHOD_UNKNOWN")?.severity).toBe("warning");
 		expect(report.ok).toBe(true);
+	});
+
+	test("unknown host methods in test and spec files are mock hosts, not warnings", () => {
+		const collect = (file: string): Diagnostic[] => {
+			const diagnostics: Diagnostic[] = [];
+			checkSource('host.telemetry.track("page-view");\n', file, new Set<string>(), (diagFile, line, severity, code, message) => {
+				diagnostics.push({ file: diagFile, line, severity, code, message });
+			});
+			return diagnostics;
+		};
+
+		for (const file of ["src/widget.test.ts", "src/widget.spec.ts", "src/widget.test.tsx", "src/widget.spec.tsx"]) {
+			expect(
+				collect(file).filter((diagnostic) => diagnostic.code === "HOST_METHOD_UNKNOWN"),
+				file,
+			).toEqual([]);
+		}
+		// The control proves the scanner still reaches the call in a runtime file.
+		expect(collect("src/widget.ts").filter((diagnostic) => diagnostic.code === "HOST_METHOD_UNKNOWN")).toHaveLength(1);
 	});
 
 	test("accepts .test.tsx and .spec.ts files as tests, like the source scanner does", async () => {
