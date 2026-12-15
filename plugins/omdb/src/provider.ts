@@ -9,6 +9,7 @@ import type {
 	ProviderSeasonResult,
 } from "@reelvault/sdk/plugin";
 import type { OmdbConfig } from "../config";
+import manifest from "../plugin.json" with { type: "json" };
 import { isValidImdbId, OMDbApi } from "./omdb";
 import { getDetails } from "./routes/details";
 import { getEpisode } from "./routes/episode";
@@ -27,7 +28,7 @@ export function createOmdbProvider(config: OmdbConfig): MetadataProvider {
 	const provider: MetadataProvider = {
 		id: "imdb",
 		name: "IMDb",
-		version: "1.0.0",
+		version: manifest.version,
 		supportedTypes: ["movie", "tv_show"],
 
 		initialize(context) {

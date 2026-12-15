@@ -11,6 +11,7 @@ import type {
 	ProviderSeasonResult,
 } from "@reelvault/sdk/plugin";
 import type { TmdbConfig } from "../config";
+import manifest from "../plugin.json" with { type: "json" };
 import { discoverTmdb, getTmdbGenres } from "./discovery";
 import { getDetailsEpisode } from "./routes/details-episode";
 import { getDetailsMovie } from "./routes/details-movie";
@@ -33,7 +34,7 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 	const provider: MetadataProvider = {
 		id: "tmdb",
 		name: "TMDB",
-		version: "1.0.0",
+		version: manifest.version,
 		supportedTypes: ["movie", "tv_show"],
 
 		initialize(context) {

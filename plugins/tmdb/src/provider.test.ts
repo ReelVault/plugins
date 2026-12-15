@@ -118,6 +118,24 @@ async function createProvider(http: PluginFetch, apiKey = "test-api-key") {
 	return provider;
 }
 
+describe("TMDB provider version", () => {
+	test("reported version equals the packaged plugin.json version", async () => {
+		const manifest: unknown = JSON.parse(await Bun.file(new URL("../plugin.json", import.meta.url)).text());
+		const packagedVersion = typeof manifest === "object" && manifest !== null ? Reflect.get(manifest, "version") : undefined;
+		expect(typeof packagedVersion).toBe("string");
+
+		const provider = createTmdbProvider({
+			apiKey: "test-api-key",
+			language: "en-US",
+			searchLanguage: "en-US",
+			fallbackLanguage: "fr-FR",
+			cacheHours: 12,
+		});
+
+		expect(provider.version).toBe(packagedVersion);
+	});
+});
+
 describe("TMDB provider guarded fetch", () => {
 	test("search goes through context.http, never the global fetch", async () => {
 		const globalCalls = poisonGlobalFetch();
