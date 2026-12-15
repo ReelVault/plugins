@@ -36,9 +36,11 @@ Siblings are found by comparing cached fingerprints with the same group key. The
 
 ## Jobs, events and surfaces
 
-- `analyze-intro` — enqueued from `media.file.ready` / `media.file.technical-data-updated` when `autoRun` is on, with a per-file dedupe key `intro-detect.analyze.<mediaFileId>`.
-- `backfill-intros` — pages `host.media.listAllMediaFiles({ limit, offset })` and enqueues deduplicated analyses; bounded to 2000 files and respects `job.signal`, reporting progress via `updateProgress`.
-- `cleanup-intros` — job and daily task; removes fingerprints for files that no longer exist or whose revision changed, bounded to 500 cache keys.
+Three jobs are registered via `host.jobs.register` without author-invented job or task IDs; the server identifies them (there is no `contributes.jobs` entry and no separate/legacy task registration for this plugin):
+
+- "Analyze intro/credits" — enqueued from `media.file.ready` / `media.file.technical-data-updated` when `autoRun` is on, with a per-file dedupe key `intro-detect.analyze.<mediaFileId>`.
+- "Backfill intro detection" — pages `host.media.listAllMediaFiles({ limit, offset })` and enqueues deduplicated analyses; defaults to a bound of 2000 files and respects `job.signal`, reporting progress via `updateProgress`.
+- "Cleanup intro cache" — scheduled by a daily top-level trigger (03:00) with a server-assigned trigger id; removes fingerprints for files that no longer exist or whose revision changed, defaulting to a bound of 500 cache keys.
 - `GET /status` (admin) — JSON summary, TypeBox response schema.
 - `POST /analyze` (user) — body `{ mediaFileId }`, enqueues a forced analysis; TypeBox request/response schemas. No route has `public` access.
 - Schema-only UI: admin status page plus a `player-footer` / `details-action-bar` button that opens a dialog calling `/analyze`. The dialog's media-file-id field is populated from dialog params when the host supplies them; otherwise paste the id.
