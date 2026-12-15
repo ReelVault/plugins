@@ -9,7 +9,7 @@ and the author-facing plugin checker in `scripts/`. Load the
 
 ```sh
 bun install
-bun run check-plugin [--dir plugins/<id>] [--strict-tests]   # manifest/sources/UI diagnostics for one plugin
+bun run check-plugin [--dir plugins/<id>] [--strict-tests]   # one plugin; with no --dir inside a plugin dir it checks that plugin, at the repo root it scans plugins/ + test-plugins/, elsewhere it reports the missing plugin.json and stops
 bun run build-catalog   # zip every plugin + write dist/reelvault-catalog.json (WRITE-heavy; Tier 3 only)
 bun run test            # bun test scripts/  (catalog/checker tests; accepts a file: bun test scripts/<file>.test.ts)
 bun run lint            # biome check . && oxlint --type-aware (read-only)

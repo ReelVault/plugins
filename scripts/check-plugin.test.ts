@@ -823,6 +823,43 @@ describe("check-plugin", () => {
 		expect(report.errors).toBe(1);
 	});
 
+	test("stops after a missing manifest instead of scanning sources with no capabilities", async () => {
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(report.diagnostics).toEqual([
+			{ file: "plugin.json", line: 1, severity: "error", code: "FILE_MISSING", message: "plugin.json is missing" },
+		]);
+		expect(report.errors).toBe(1);
+		expect(report.ok).toBe(false);
+	});
+
+	test("with no dir at a plugin-collection root, checks every plugin under plugins/ and test-plugins/", async () => {
+		write("plugins/alpha/plugin.json", manifest());
+		write("plugins/alpha/package.json", JSON.stringify({ version: "1.0.0" }));
+		write("plugins/alpha/index.ts", 'await host.storage.set("key", 1);\n');
+		write("test-plugins/beta/plugin.json", manifest({ capabilities: ["storage"] }));
+		write("test-plugins/beta/package.json", JSON.stringify({ version: "1.0.0" }));
+		write("test-plugins/beta/index.ts", 'await host.http.fetch("https://example.com");\n');
+		// A source file at the collection root is not a plugin and must not be scanned as one.
+		write("index.ts", 'const response = await fetch("https://example.com");\n');
+
+		const report = await runCheckPlugin({ cwd: dir });
+
+		expect(report.errors).toBe(1);
+		expect(report.warnings).toBe(2);
+		expect(report.diagnostics.map((diagnostic) => [diagnostic.file, diagnostic.code])).toEqual([
+			["plugins/alpha/plugin.json", "TESTS_MISSING"],
+			["test-plugins/beta/index.ts", "HOST_CAPABILITY_UNDECLARED"],
+			["test-plugins/beta/plugin.json", "TESTS_MISSING"],
+		]);
+
+		// Inside one plugin directory, no dir still checks just that plugin.
+		const single = await runCheckPlugin({ cwd: join(dir, "plugins/alpha") });
+		expect(single.diagnostics.map((diagnostic) => diagnostic.file)).toEqual(["plugin.json"]);
+	});
+
 	test("skips build output, dependencies and non-TypeScript sources", async () => {
 		write("plugin.json", manifest());
 		write("package.json", JSON.stringify({ version: "1.0.0" }));

@@ -3,11 +3,15 @@
  * Reusable author-facing plugin checker.
  *
  * Usage: bun run check-plugin [--dir <plugin-dir>] [--json] [--strict-tests]
- * Default directory is the current working directory. Diagnostics are printed
- * as `file:line code: message`; errors exit 1, warnings alone exit 0.
+ * With no `--dir`: inside a plugin directory (one holding `plugin.json`) only
+ * that plugin is checked; in a directory holding `plugins/` and/or
+ * `test-plugins/` every plugin under them is checked; anywhere else the
+ * missing `plugin.json` is reported and the check stops there. Diagnostics
+ * are printed as `file:line code: message`; errors exit 1, warnings alone
+ * exit 0.
  */
-import { stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { readdir, stat } from "node:fs/promises";
+import { isAbsolute, join, resolve } from "node:path";
 import { changelogVersionProblem } from "./lib/check-plugin/changelog";
 import {
 	compareSemver,
@@ -24,6 +28,9 @@ import { checkSources, sourceFiles } from "./lib/check-plugin/source";
 import { checkUi } from "./lib/check-plugin/ui";
 
 const USAGE = "Usage: bun run check-plugin [--dir <plugin-dir>] [--json] [--strict-tests]";
+
+/** Collections a no-`--dir` run at the repository root scans, beside the single-plugin cwd case. */
+const PLUGIN_ROOTS = ["plugins", "test-plugins"] as const;
 
 export interface CheckOptions {
 	readonly dir?: string | undefined;
@@ -83,7 +90,8 @@ export function parseArgs(args: readonly string[]): ParsedArgs {
 }
 
 export async function runCheckPlugin(options: CheckOptions = {}): Promise<CheckReport> {
-	const pluginDir = resolve(options.cwd ?? process.cwd(), options.dir ?? ".");
+	const baseDir = resolve(options.cwd ?? process.cwd());
+	const pluginDir = resolve(baseDir, options.dir ?? ".");
 	const diagnostics: Diagnostic[] = [];
 	const add = createAdd(diagnostics);
 
@@ -95,25 +103,77 @@ export async function runCheckPlugin(options: CheckOptions = {}): Promise<CheckR
 	}
 	if (!isDirectory) {
 		add(pluginDir, 1, "error", "PLUGIN_DIR_MISSING", `plugin directory '${pluginDir}' does not exist`);
-		return { ok: false, errors: 1, warnings: 0, diagnostics: sortDiagnostics(diagnostics) };
+		return toReport(diagnostics);
+	}
+
+	// No explicit directory and no manifest here: at a collection root (this
+	// repository) check every plugin under plugins/ and test-plugins/ instead
+	// of scanning the whole tree as one capability-less plugin.
+	if (options.dir === undefined && !(await Bun.file(join(pluginDir, "plugin.json")).exists())) {
+		const pluginDirs = await discoverPluginDirs(pluginDir);
+		if (pluginDirs.length > 0) return runCheckOnPluginDirs(baseDir, pluginDirs, options);
 	}
 
 	const manifestDoc = await readJsonDocument(join(pluginDir, "plugin.json"), "plugin.json", add);
-	const manifest = manifestDoc === undefined ? undefined : checkManifest(manifestDoc, add);
+	// Without a readable manifest there are no declared capabilities to check
+	// sources against; report the manifest problem alone instead of cascading.
+	if (manifestDoc === undefined) return toReport(diagnostics);
+	const manifest = checkManifest(manifestDoc, add);
 	const uiDoc = await readJsonDocument(join(pluginDir, "ui.json"), "ui.json", add, false);
 	if (uiDoc !== undefined) checkUi(uiDoc, manifest, add);
 
 	await checkVersionSync(pluginDir, manifest, add);
 	await checkChangelog(pluginDir, manifest, add);
 	await checkMinServerVersion(pluginDir, manifest, add);
-	await checkSources(pluginDir, manifest?.capabilities ?? [], add);
+	await checkSources(pluginDir, manifest.capabilities, add);
 	await checkTests(pluginDir, options.strictTests === true, add);
 
+	return toReport(diagnostics);
+}
+
+function toReport(diagnostics: readonly Diagnostic[]): CheckReport {
 	const sorted = sortDiagnostics(diagnostics);
 	const errors = sorted.filter((diagnostic) => diagnostic.severity === "error").length;
-	const warnings = sorted.length - errors;
 
-	return { ok: errors === 0, errors, warnings, diagnostics: sorted };
+	return { ok: errors === 0, errors, warnings: sorted.length - errors, diagnostics: sorted };
+}
+
+/** Plugin directories (as `plugins/<id>` paths relative to `baseDir`) holding a manifest, in name order. */
+async function discoverPluginDirs(baseDir: string): Promise<string[]> {
+	const dirs: string[] = [];
+	for (const root of PLUGIN_ROOTS) {
+		let names: string[];
+		try {
+			names = await readdir(join(baseDir, root));
+		} catch {
+			continue;
+		}
+		for (const name of names.toSorted()) {
+			const dir = `${root}/${name}`;
+			let isDirectory = false;
+			try {
+				isDirectory = (await stat(join(baseDir, dir))).isDirectory();
+			} catch {
+				isDirectory = false;
+			}
+			if (!isDirectory) continue;
+			if (await Bun.file(join(baseDir, dir, "plugin.json")).exists()) dirs.push(dir);
+		}
+	}
+
+	return dirs;
+}
+
+/** Checks each discovered plugin and merges the reports, prefixing files with the plugin path. */
+async function runCheckOnPluginDirs(baseDir: string, pluginDirs: readonly string[], options: CheckOptions): Promise<CheckReport> {
+	const diagnostics: Diagnostic[] = [];
+	for (const dir of pluginDirs) {
+		const report = await runCheckPlugin({ dir, cwd: baseDir, strictTests: options.strictTests });
+		for (const diagnostic of report.diagnostics)
+			diagnostics.push(isAbsolute(diagnostic.file) ? diagnostic : { ...diagnostic, file: `${dir}/${diagnostic.file}` });
+	}
+
+	return toReport(diagnostics);
 }
 
 async function checkVersionSync(

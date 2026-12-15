@@ -61,7 +61,7 @@ All paths are relative to `/v1/ext/org.reelvault.requests`:
 | `GET` | `/details` | `user` | Details (`providerId`, `externalId`, `mediaType`). |
 | `GET` | `/seasons` | `user` | One season with its episodes (`providerId`, `externalId`, `seasonNumber`). |
 | `GET` | `/genre-tiles` | `user` | Genres with a sample backdrop (`mediaType`, `providerId`). |
-| `GET` | `/requests` | `user` | List requests (filter by status, type, range). |
+| `GET` | `/requests` | `user` | List requests (filter by `status`, `mediaType` and `scope`). |
 | `GET` | `/requests/summary` | `user` | Request counts (`scope=me`; `scope=all` for admins). |
 | `GET` | `/coming-soon` | `user` | Approved / in-progress requests for the dashboard section. |
 | `POST` | `/requests` | `user` | New request (`title`, `mediaType`, `providerId`, `externalId`, …). |
@@ -70,7 +70,7 @@ All paths are relative to `/v1/ext/org.reelvault.requests`:
 
 ### Capabilities
 
-- `capabilities`: `httpRoute`, `storage`, `jobs`, `eventHandler`, `notification`, `providerAccess`
+- `capabilities`: `httpRoute`, `storage`, `jobs`, `eventHandler`, `notification`, `providerAccess`, `mediaRead`, `metadataRead`
 
 </details>
 

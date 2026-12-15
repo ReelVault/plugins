@@ -49,16 +49,11 @@ async function main(): Promise<void> {
 		s.expect(response.body.found === false || Boolean(response.body.message), `garbage title body: ${JSON.stringify(response.body)}`);
 	});
 
-	await suite.case("stats endpoint works", async (s) => {
+	await suite.case("stats is admin-only", async (s) => {
+		const denied = await userA.get<object>(`${base}/stats`);
+		s.expect(denied.status === 403, `user stats -> ${denied.status}`);
 		const response = await admin.get<{ cached?: number; entries?: number }>(`${base}/stats`);
-		s.expect(response.status === 200, `stats -> ${response.status}`);
-	});
-
-	await suite.case("cache-all is admin-only", async (s) => {
-		const denied = await userA.post<object>(`${base}/cache-all`);
-		s.expect(denied.status === 403, `user cache-all -> ${denied.status}`);
-		const adminRun = await admin.post<object>(`${base}/cache-all`);
-		s.expect(adminRun.status === 200, `admin cache-all -> ${adminRun.status} ${JSON.stringify(adminRun.body)}`);
+		s.expect(response.status === 200, `admin stats -> ${response.status}`);
 	});
 
 	await suite.finish();
