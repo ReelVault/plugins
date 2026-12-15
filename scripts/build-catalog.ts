@@ -18,6 +18,7 @@ import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { zipSync } from "fflate";
 import { buildVersionHistory, type CatalogVersionEntry, extractArchivedVersion, resolveEntryDate } from "./catalog-history";
+import { changelogVersionProblem } from "./lib/check-plugin/changelog";
 import { isArray, nonEmptyString } from "./lib/check-plugin/common";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -303,11 +304,9 @@ for (const pluginDirName of (await readdir(PLUGINS_DIR, { withFileTypes: true })
 	const changelog = optionalString(source, "changelog") ?? sidecar.changelog;
 	const minServerVersion = optionalString(source, "minServerVersion") ?? sidecar.minServerVersion;
 	// plugin.json owns the released version; a stale changelog heading must not ship.
-	const [changelogFirstLine = ""] = (await Bun.file(join(sourceDir, "changelog.md")).text()).split("\n");
-	const changelogHeading = changelogFirstLine.trim();
-	if (changelogHeading !== `# v${manifest.version}`) {
-		throw new Error(`${manifest.id}: changelog.md must start with "# v${manifest.version}" (found "${changelogHeading}")`);
-	}
+	// A leading `# Unreleased` section is allowed; its pending notes stay in the file.
+	const changelogProblem = changelogVersionProblem(await Bun.file(join(sourceDir, "changelog.md")).text(), manifest.version);
+	if (changelogProblem !== undefined) throw new Error(`${manifest.id}: ${changelogProblem.message}`);
 	const previous = previousEntries.find((candidate) => candidate.id === manifest.id);
 
 	const zipName = `${manifest.id}-${manifest.version}.zip`;

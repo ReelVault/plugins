@@ -71,6 +71,12 @@ narrowest capability + permission reason, host-only APIs):
 - `check-compat.1.4.0.ts` — compatibility audit for a target server version.
 - Tests: one `scripts/<subject>.test.ts` per subject (catalog history, checker,
   managers, storage). e2e scripts are numbered scenarios against a live stack.
+- Plugin tests are co-located with the module they cover (`<subject>.test.ts`
+  beside `<subject>.ts`, e.g. under `plugins/<id>/src/`); plugin-entry or data
+  integration tests sit at the plugin root (`index.test.ts`, `events.test.ts`).
+  `test-plugins/` follows the same convention. `bun run test` runs the script,
+  official-plugin and test-plugin suites; knip treats every plugin `*.test.ts`
+  as an entry.
 
 ## Cross-repo
 

@@ -8,6 +8,7 @@
  */
 import { stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { changelogVersionProblem } from "./lib/check-plugin/changelog";
 import {
 	compareSemver,
 	createAdd,
@@ -23,7 +24,6 @@ import { checkSources, sourceFiles } from "./lib/check-plugin/source";
 import { checkUi } from "./lib/check-plugin/ui";
 
 const USAGE = "Usage: bun run check-plugin [--dir <plugin-dir>] [--json] [--strict-tests]";
-const LINE_SPLIT_PATTERN = /\r?\n/;
 
 export interface CheckOptions {
 	readonly dir?: string | undefined;
@@ -149,10 +149,8 @@ async function checkChangelog(
 	const handle = Bun.file(join(pluginDir, "changelog.md"));
 	if (!(await handle.exists())) return;
 
-	const firstLine = (await handle.text()).split(LINE_SPLIT_PATTERN)[0] ?? "";
-	const expected = `# v${manifest.version}`;
-	if (firstLine !== expected)
-		add("changelog.md", 1, "error", "CHANGELOG_VERSION_MISMATCH", `changelog.md first line must be '${expected}' (found '${firstLine}')`);
+	const problem = changelogVersionProblem(await handle.text(), manifest.version);
+	if (problem !== undefined) add("changelog.md", problem.line, "error", "CHANGELOG_VERSION_MISMATCH", problem.message);
 }
 
 async function checkMinServerVersion(

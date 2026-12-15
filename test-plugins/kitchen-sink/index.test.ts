@@ -282,7 +282,11 @@ describe("Kitchen Sink", () => {
 
 		const queued = await testHost.callRoute("POST", "/job", { user: TEST_USER, body: { message: "hi" } });
 		expect(queued.body).toMatchObject({ name: probeJobName });
-		expect(testHost.enqueuedJobs).toEqual([{ name: probeJobName, data: { message: "hi" }, options: { dedupeKey: probeJobName } }]);
+		// The host generates a server-owned operationId per enqueue (random, so only its presence/shape is assertable).
+		expect(testHost.enqueuedJobs).toEqual([
+			{ name: probeJobName, data: { message: "hi" }, options: { dedupeKey: probeJobName, operationId: expect.any(String) } },
+		]);
+		expect(testHost.enqueuedJobs[0]?.options?.operationId?.length).toBeGreaterThan(0);
 		expect(await testHost.runJob(probeJobName, { message: "job" })).toEqual({ handled: true, message: "job" });
 		expect(await testHost.runJob(scheduledJobName, undefined)).toBe("kitchensink.task tick");
 	});
@@ -467,9 +471,10 @@ describe("Kitchen Sink", () => {
 			{
 				name: probeJobName,
 				data: { message: "ready:mf-1" },
-				options: { dedupeKey: `${probeJobName}:ready` },
+				options: { dedupeKey: `${probeJobName}:ready`, operationId: expect.any(String) },
 			},
 		]);
+		expect(testHost.enqueuedJobs[0]?.options?.operationId?.length).toBeGreaterThan(0);
 	});
 
 	test("core hooks abstain without changing their candidates", async () => {

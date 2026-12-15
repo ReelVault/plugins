@@ -87,20 +87,34 @@ describe("intro-detect plugin", () => {
 
 	test("autoRun enqueues deduplicated analyses from both events", async () => {
 		const host = await setup({ autoRun: true });
+		const analyzeJobName = jobName(host, "Analyze intro/credits");
+		const analyzeData = { mediaFileId: "mf-1", force: false };
+
 		await host.emit("media.file.ready", { libraryId: "lib-1", mediaFileId: "mf-1", metadataId: "md-1" });
+		expect(host.enqueuedJobs).toHaveLength(1);
+		expect(host.enqueuedJobs[0]).toMatchObject({ name: analyzeJobName, data: analyzeData });
+		expect(host.enqueuedJobs[0]?.options?.dedupeKey).toBe(dedupeKeyFor("mf-1"));
+
+		// While the first enqueue is still pending, the second event hits the same dedupe key and adds no row.
 		await host.emit("media.file.technical-data-updated", {
 			mediaFileId: "mf-1",
 			size: 123,
 			sourceMtimeMs: 1,
 			audioChanged: true,
 		});
+		expect(host.enqueuedJobs).toHaveLength(1);
 
-		expect(host.enqueuedJobs).toHaveLength(2);
-		expect(host.enqueuedJobs[0]).toMatchObject({
-			name: jobName(host, "Analyze intro/credits"),
-			data: { mediaFileId: "mf-1", force: false },
+		// Once the job settles, the same event enqueues a fresh analysis.
+		await host.runJob(analyzeJobName, analyzeData);
+		await host.emit("media.file.technical-data-updated", {
+			mediaFileId: "mf-1",
+			size: 123,
+			sourceMtimeMs: 1,
+			audioChanged: true,
 		});
-		expect(host.enqueuedJobs[0]?.options?.dedupeKey).toBe(dedupeKeyFor("mf-1"));
+		expect(host.enqueuedJobs).toHaveLength(2);
+		expect(host.enqueuedJobs[1]).toMatchObject({ name: analyzeJobName, data: analyzeData });
+		expect(host.enqueuedJobs[1]?.options?.dedupeKey).toBe(dedupeKeyFor("mf-1"));
 
 		const disabled = await setup({ autoRun: false });
 		await disabled.emit("media.file.ready", { libraryId: "lib-1", mediaFileId: "mf-2", metadataId: "md-1" });
@@ -194,7 +208,7 @@ describe("intro-detect plugin", () => {
 
 		const markers = host.getAllMarkers("mf-1");
 		const intro = markers.find((marker) => marker.type === "intro");
-		expect(intro?.source).toBe("automatic");
+		expect(intro?.source).toBe("plugin");
 		expect(intro?.label).toBe("Intro");
 		expect(intro?.startSeconds).toBe(0);
 		expect(intro?.endSeconds ?? 0).toBeGreaterThan(5);

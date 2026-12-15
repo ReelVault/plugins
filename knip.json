@@ -2,12 +2,12 @@
 	"$schema": "https://unpkg.com/knip@latest/schema.json",
 	"workspaces": {
 		".": {
-			"entry": ["scripts/**/*.ts"],
-			"project": ["scripts/**/*.ts"]
+			"entry": ["scripts/**/*.ts", "test-plugins/*/**/*.test.ts"],
+			"project": ["scripts/**/*.ts", "test-plugins/*/*.ts", "test-plugins/*/src/**/*.ts"]
 		},
 		"plugins/*": {
-			"entry": ["index.ts", "ui/schema*.ts"],
-			"project": ["*.ts", "src/**/*.ts", "ui/schema*.ts"]
+			"entry": ["index.ts", "ui/schema*.ts", "**/*.test.ts"],
+			"project": ["*.ts", "src/**/*.ts", "ui/schema*.ts", "**/*.test.ts"]
 		},
 		"plugins/*/ui": {
 			"entry": ["src/index.tsx", "schema*.ts"],

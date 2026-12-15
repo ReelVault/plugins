@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * X57 — compatibility gate for the nine official plugins against SDK 1.4.0.
+ * X57 — compatibility gate for every official plugin in plugins/ against SDK 1.4.0.
  *
  * Usage: bun scripts/check-compat.1.4.0.ts
  * Exit:  0 when every official plugin passes, 1 otherwise (stable for CI).
@@ -38,7 +38,6 @@ const ROOT = resolve(import.meta.dir, "..");
 const PLUGINS_DIR = join(ROOT, "plugins");
 const TARGET_SDK = "1.4.0";
 const TARGET_SERVER = "1.4.0";
-const EXPECTED_PLUGIN_COUNT = 9;
 
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -734,6 +733,15 @@ async function checkPlugin(name: string): Promise<PluginResult> {
 	return { id: display(pluginJson?.id ?? name), checks, pass: checks.every((check) => check.status !== "FAIL") };
 }
 
+function officialPluginDirectories(): string[] {
+	return readdirSync(PLUGINS_DIR, { withFileTypes: true })
+		.filter((entry) => entry.isDirectory())
+		.map((entry) => entry.name)
+		.toSorted();
+}
+
+const names = officialPluginDirectories();
+
 function preflight(): Problems {
 	const problems: Problems = [];
 	const sdkPath = Bun.resolveSync("@reelvault/sdk/package.json", ROOT);
@@ -741,21 +749,36 @@ function preflight(): Problems {
 	const version = isRecord(sdkPackage) ? sdkPackage.version : undefined;
 	if (version !== TARGET_SDK) add(problems, `linked SDK is ${display(version)}, expected ${TARGET_SDK}`);
 
+	const expectedIds = new Map<string, string>();
+	for (const name of names) {
+		const manifestProblems: Problems = [];
+		const manifest = readJson(join(PLUGINS_DIR, name, "plugin.json"), manifestProblems, "plugin.json");
+		if (!manifest || typeof manifest.id !== "string" || manifest.id.length === 0) {
+			add(problems, `${name}: plugin.json does not declare an id for the catalog check`);
+			continue;
+		}
+		expectedIds.set(manifest.id, name);
+	}
+
 	const catalog = readJson(join(ROOT, "dist", "reelvault-catalog.json"), problems, "dist/reelvault-catalog.json");
 	if (!catalog) return problems;
 
-	const catalogCount = Array.isArray(catalog.plugins) ? catalog.plugins.length : 0;
-	if (!Array.isArray(catalog.plugins) || catalogCount !== EXPECTED_PLUGIN_COUNT) {
-		add(problems, `catalog has ${catalogCount} plugins, expected ${EXPECTED_PLUGIN_COUNT}`);
+	if (!Array.isArray(catalog.plugins)) {
+		add(problems, "catalog plugins must be an array");
 		return problems;
 	}
 
+	const catalogIds = new Set<string>();
 	for (const entry of catalog.plugins) {
 		if (!isRecord(entry)) {
 			add(problems, "catalog has a non-object plugin entry");
 			continue;
 		}
 		const id = display(entry.id ?? "?");
+		if (typeof entry.id === "string") {
+			if (catalogIds.has(entry.id)) add(problems, `${id}: catalog lists the plugin more than once`);
+			catalogIds.add(entry.id);
+		} else add(problems, `${id}: catalog entry is missing a string id`);
 		const entryVersion = display(entry.version ?? "?");
 		const zip = join(ROOT, "dist", "plugins", id, `${id}-${entryVersion}.zip`);
 		if (!existsSync(zip)) {
@@ -764,6 +787,13 @@ function preflight(): Problems {
 		}
 		const checksum = `sha256-${createHash("sha256").update(readFileSync(zip)).digest("hex")}`;
 		if (entry.checksum !== checksum) add(problems, `${id}: catalog checksum does not match ${zip}`);
+	}
+
+	for (const [id, dirName] of expectedIds) {
+		if (!catalogIds.has(id)) add(problems, `catalog is missing '${id}' from plugins/${dirName} (regenerate the catalog before releasing)`);
+	}
+	for (const id of catalogIds) {
+		if (!expectedIds.has(id)) add(problems, `catalog lists '${id}' but no plugins/*/plugin.json declares that id`);
 	}
 
 	return problems;
@@ -776,12 +806,8 @@ if (preflightProblems.length > 0) {
 	for (const problem of preflightProblems) console.log(`  - ${problem}`);
 	process.exit(1);
 }
-console.log(`Preflight: PASS (SDK ${TARGET_SDK}, ${EXPECTED_PLUGIN_COUNT} catalog checksums)`);
+console.log(`Preflight: PASS (SDK ${TARGET_SDK}, ${names.length} catalog checksums)`);
 
-const names = readdirSync(PLUGINS_DIR, { withFileTypes: true })
-	.filter((entry) => entry.isDirectory())
-	.map((entry) => entry.name)
-	.toSorted();
 const results: PluginResult[] = [];
 for (const name of names) results.push(await checkPlugin(name));
 
@@ -817,4 +843,4 @@ if (failures.length > 0) {
 
 const passed = results.length - failures.length;
 console.log(`\n${passed}/${results.length} plugins PASS`);
-process.exit(failures.length === 0 && results.length === EXPECTED_PLUGIN_COUNT ? 0 : 1);
+process.exit(failures.length === 0 && results.length === names.length ? 0 : 1);

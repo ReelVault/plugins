@@ -724,7 +724,43 @@ describe("check-plugin", () => {
 		const report = await runCheckPlugin({ dir });
 
 		expect(summary(report)).toEqual([
-			["CHANGELOG_VERSION_MISMATCH", "changelog.md first line must be '# v1.0.0' (found '# v0.9.0')"],
+			["CHANGELOG_VERSION_MISMATCH", "changelog.md must declare '# v1.0.0' (found '# v0.9.0')"],
+			[...TESTS_MISSING],
+		]);
+	});
+
+	test("accepts an '# Unreleased' section above the matching versioned heading and keeps the pending notes", async () => {
+		setup();
+		const changelog = "# Unreleased\n\n### Features\n\n- Pending change.\n\n# v1.0.0\n\n### Features\n\n- Released change.\n";
+		write("changelog.md", changelog);
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([[...TESTS_MISSING]]);
+		expect(await Bun.file(join(dir, "changelog.md")).text()).toBe(changelog);
+	});
+
+	test("rejects an '# Unreleased' section followed by a heading for another version", async () => {
+		setup();
+		write("changelog.md", "# Unreleased\n\n- Pending change.\n\n# v0.9.0\n");
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			["CHANGELOG_VERSION_MISMATCH", "changelog.md must declare '# v1.0.0' (found '# v0.9.0')"],
+			[...TESTS_MISSING],
+		]);
+		expect(report.diagnostics.find((diagnostic) => diagnostic.code === "CHANGELOG_VERSION_MISMATCH")?.line).toBe(5);
+	});
+
+	test("rejects an '# Unreleased' section with no versioned heading", async () => {
+		setup();
+		write("changelog.md", "# Unreleased\n\n- Pending change.\n");
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(summary(report)).toEqual([
+			["CHANGELOG_VERSION_MISMATCH", "changelog.md must declare '# v1.0.0' below '# Unreleased'"],
 			[...TESTS_MISSING],
 		]);
 	});
