@@ -1,29 +1,20 @@
-/** Manifest v1/v2 checks. Codes and messages are stable output, not internal details. */
+/** Manifest v1/v2 checks. Codes and messages are stable output, not internal details.
+ *
+ * The rule grammar comes from the SDK's pure `validateManifestDocument`
+ * (single source shared with the server's field order); this module only maps
+ * its stable rule ids to checker diagnostic codes/messages, and adds the
+ * author-only stricter checks the server does not enforce (semantic plugin
+ * version, HTTP method vocabulary, no `..` entry segments, duplicate
+ * contributed services).
+ */
 import {
-	PLUGIN_CAPABILITY_SET,
-	PLUGIN_CHECKSUM_PATTERN,
-	PLUGIN_CONTRIBUTION_LIMITS,
-	PLUGIN_CSP_DIRECTIVE_SET,
-	PLUGIN_HOST_NAME_PATTERN,
+	type ManifestIssue,
 	PLUGIN_HTTP_METHODS,
 	PLUGIN_ID_PATTERN,
-	PLUGIN_MANIFEST_MAX_CONFLICTS,
-	PLUGIN_MANIFEST_MAX_DEPENDENCIES,
-	PLUGIN_MANIFEST_MAX_HOST_LENGTH,
-	PLUGIN_MANIFEST_MAX_HOSTS,
 	PLUGIN_MANIFEST_MAX_ID_LENGTH,
-	PLUGIN_MANIFEST_MAX_PERMISSIONS,
-	PLUGIN_MANIFEST_MAX_SERVICES,
-	PLUGIN_MANIFEST_MAX_VERSION_LENGTH,
-	PLUGIN_OPERATION_ID_PATTERN,
 	PLUGIN_OPERATION_PHASE_LIST,
-	PLUGIN_OPERATION_PHASE_SET,
-	PLUGIN_PROVIDER_KIND_MAXIMA,
 	PLUGIN_PROVIDER_KINDS,
-	PLUGIN_QUOTA_MAX,
-	PLUGIN_ROUTE_ACCESS_LEVEL_SET,
-	PLUGIN_SIGNATURE_PATTERN,
-	SERVICE_ID_PATTERN,
+	validateManifestDocument,
 } from "@reelvault/sdk/plugin";
 import {
 	type AddDiagnostic,
@@ -31,7 +22,6 @@ import {
 	isArray,
 	isRecord,
 	isRelativeEntry,
-	isSafeHref,
 	isSemver,
 	type JsonDocument,
 	jsonLine,
@@ -39,10 +29,10 @@ import {
 	stringList,
 } from "./common";
 
-const FIELD_ROOT_PATTERN = /[.[]/;
-const HOST_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"]);
-const PROVIDER_KINDS: ReadonlySet<string> = new Set(PLUGIN_PROVIDER_KINDS);
 const PLUGIN_HTTP_METHOD_SET: ReadonlySet<string> = new Set(PLUGIN_HTTP_METHODS);
+const FIELD_ROOT_PATTERN = /[.[]/;
+const INDEX_PATTERN = /\[(\d+)\]/g;
+const INDEX_SUFFIX_PATTERN = /\[\d+\]$/;
 
 const KNOWN_FIELDS: ReadonlySet<string> = new Set([
 	"id",
@@ -80,78 +70,56 @@ export interface ManifestSnapshot {
 
 interface Context {
 	readonly doc: JsonDocument;
+	readonly value: Record<string, unknown>;
 	readonly add: AddDiagnostic;
 	readonly line: (field: string) => number;
+	/** Fields whose raw value is not a string list: reported once at list level (legacy shape), SDK per-entry issues suppressed. */
+	readonly plainListInvalid: ReadonlySet<string>;
+	readonly conflictsListInvalid: boolean;
+	readonly hostsListInvalid: boolean;
+	readonly providerKindsReported: Set<string>;
 }
 
 export function checkManifest(doc: JsonDocument, add: AddDiagnostic): ManifestSnapshot {
 	const m = doc.value;
-	const ctx: Context = { doc, add, line: (field) => jsonLine(doc.text, [field]) };
+	const contributes = isRecord(m.contributes) ? m.contributes : undefined;
+	const plainListInvalid = new Set<string>();
+	for (const field of ["events", "jobs"] as const) {
+		const raw = contributes?.[field];
+		if (raw !== undefined && !stringList(raw)) plainListInvalid.add(`contributes.${field}`);
+	}
+	const conflictsListInvalid = m.conflictsWith !== undefined && !stringList(m.conflictsWith);
+	const hostsListInvalid = m.hosts !== undefined && !stringList(m.hosts);
+	const ctx: Context = {
+		doc,
+		value: m,
+		add,
+		line: (field) => jsonLine(doc.text, [field]),
+		plainListInvalid,
+		conflictsListInvalid,
+		hostsListInvalid,
+		providerKindsReported: new Set(),
+	};
 
-	const id = requiredString(m.id, "id", ctx);
-	const name = requiredString(m.name, "name", ctx);
-	const version = requiredString(m.version, "version", ctx);
-	const entry = requiredString(m.entry, "entry", ctx);
-	const capabilities = checkCapabilities(m.capabilities, ctx);
-
-	if (id !== undefined && !PLUGIN_ID_PATTERN.test(id))
-		add("plugin.json", ctx.line("id"), "error", "MANIFEST_ID_INVALID", `manifest id '${id}' must match ${PLUGIN_ID_PATTERN.source}`);
-	if (version !== undefined && !isSemver(version))
+	// List-level reports for fields the checker has always reported once
+	// rather than per entry; the matching SDK issues are suppressed below.
+	for (const field of plainListInvalid) contributionError(`${field} must be an array of non-empty strings`, field, ctx);
+	if (conflictsListInvalid)
 		add(
 			"plugin.json",
-			ctx.line("version"),
+			ctx.line("conflictsWith"),
 			"error",
-			"MANIFEST_VERSION_INVALID",
-			`manifest version '${version}' must be a semantic version`,
+			"MANIFEST_DEPENDENCY_INVALID",
+			"manifest conflictsWith must be an array of plugin ids",
 		);
-	if (entry !== undefined && !isRelativeEntry(entry))
-		add("plugin.json", ctx.line("entry"), "error", "MANIFEST_ENTRY_INVALID", "manifest entry must be a relative path starting with './'");
+	if (hostsListInvalid)
+		add("plugin.json", ctx.line("hosts"), "error", "MANIFEST_HOSTS_INVALID", "manifest hosts must be an array of non-empty strings");
 
-	if (m.description !== undefined && !nonEmptyString(m.description)) optionalStringError("description", ctx);
-	if (m.homepage !== undefined && !isSafeHref(m.homepage))
-		add(
-			"plugin.json",
-			ctx.line("homepage"),
-			"error",
-			"MANIFEST_HOMEPAGE_INVALID",
-			"manifest homepage must be an absolute http(s) URL or a site-relative path",
-		);
-	if (m.license !== undefined && !nonEmptyString(m.license)) optionalStringError("license", ctx);
-	if (m.minServerVersion !== undefined && !(nonEmptyString(m.minServerVersion) && isSemver(m.minServerVersion)))
-		add(
-			"plugin.json",
-			ctx.line("minServerVersion"),
-			"error",
-			"MANIFEST_MIN_SERVER_VERSION_INVALID",
-			`manifest minServerVersion must be a semantic version: ${display(m.minServerVersion)}`,
-		);
-
-	const apiVersion = m.apiVersion === 2 ? 2 : 1;
-	if (m.apiVersion !== undefined && m.apiVersion !== 1 && m.apiVersion !== 2)
-		add(
-			"plugin.json",
-			ctx.line("apiVersion"),
-			"error",
-			"MANIFEST_API_VERSION_INVALID",
-			`manifest apiVersion ${display(m.apiVersion)} must be 1 or 2`,
-		);
-	if (m.isolation !== undefined && m.isolation !== "in-process")
-		add(
-			"plugin.json",
-			ctx.line("isolation"),
-			"error",
-			"MANIFEST_ISOLATION_INVALID",
-			`manifest isolation ${display(m.isolation)} is not supported; use 'in-process'`,
-		);
-
-	checkPermissions(m.permissions, capabilities, apiVersion, ctx);
-	checkContributions(m.contributes, ctx);
-	checkDependencies(m, ctx);
-	checkHosts(m.hosts, ctx);
-	checkQuotas(m.quotas, ctx);
-	checkDigest(m.checksum, "checksum", PLUGIN_CHECKSUM_PATTERN, "sha256-<64 lowercase hex chars>", ctx);
-	checkDigest(m.signature, "signature", PLUGIN_SIGNATURE_PATTERN, "base64url (32-512 chars)", ctx);
-	checkCsp(m.csp, ctx);
+	for (const issue of validateManifestDocument(m)) {
+		if (isSuppressed(issue, ctx)) continue;
+		mapIssue(issue, ctx);
+	}
+	checkStricterAuthorRules(m, contributes, ctx);
 
 	for (const field of Object.keys(m)) {
 		if (KNOWN_FIELDS.has(field)) continue;
@@ -165,446 +133,501 @@ export function checkManifest(doc: JsonDocument, add: AddDiagnostic): ManifestSn
 	}
 
 	return {
-		id,
-		name,
-		version,
-		capabilities,
+		id: nonEmptyString(m.id) ? m.id : undefined,
+		name: nonEmptyString(m.name) ? m.name : undefined,
+		version: nonEmptyString(m.version) ? m.version : undefined,
+		capabilities: stringList(m.capabilities) ?? [],
 		minServerVersion: nonEmptyString(m.minServerVersion) ? m.minServerVersion : undefined,
-		apiVersion,
+		apiVersion: m.apiVersion === 2 ? 2 : 1,
 	};
 }
 
-function optionalStringError(field: string, ctx: Context): void {
-	ctx.add("plugin.json", ctx.line(field), "error", "MANIFEST_FIELD_INVALID", `manifest field '${field}' must be a non-empty string`);
-}
-
-function requiredString(value: unknown, field: string, ctx: Context): string | undefined {
-	if (value === undefined) {
-		ctx.add("plugin.json", 1, "error", "MANIFEST_FIELD_REQUIRED", `manifest requires field '${field}'`);
-
-		return undefined;
-	}
-	if (!nonEmptyString(value)) {
-		ctx.add("plugin.json", ctx.line(field), "error", "MANIFEST_FIELD_INVALID", `manifest field '${field}' must be a non-empty string`);
-
-		return undefined;
-	}
-
-	return value;
-}
-
-function checkCapabilities(value: unknown, ctx: Context): string[] {
-	const line = ctx.line("capabilities");
-	const capabilities = stringList(value);
-	if (!capabilities) {
-		ctx.add("plugin.json", line, "error", "MANIFEST_CAPABILITIES_INVALID", "manifest capabilities must be an array of non-empty strings");
-
-		return [];
-	}
-	if (capabilities.length === 0)
-		ctx.add("plugin.json", line, "error", "MANIFEST_CAPABILITIES_EMPTY", "manifest capabilities must contain at least one capability");
-
-	const seen = new Set<string>();
-	for (const capability of capabilities) {
-		if (!PLUGIN_CAPABILITY_SET.has(capability))
-			ctx.add(
-				"plugin.json",
-				line,
-				"error",
-				"MANIFEST_CAPABILITY_UNKNOWN",
-				`manifest capability '${capability}' is not in PLUGIN_CAPABILITY_SET`,
+function isSuppressed(issue: ManifestIssue, ctx: Context): boolean {
+	const { rule, path } = issue;
+	if (ctx.conflictsListInvalid && (rule.startsWith("manifest.conflict") || rule === "manifest.dependency_conflict_overlap")) return true;
+	if (
+		ctx.hostsListInvalid &&
+		(rule === "manifest.hosts_invalid" ||
+			rule === "manifest.hosts_too_many" ||
+			rule === "manifest.host_invalid" ||
+			rule === "manifest.host_wildcard_unsupported")
+	)
+		return true;
+	for (const field of ctx.plainListInvalid) {
+		if (path === field || path.startsWith(`${field}[`))
+			return (
+				rule === "manifest.contribution_list_invalid" ||
+				rule === "manifest.contribution_entry_invalid" ||
+				rule === "manifest.contribution_duplicate"
 			);
-		if (seen.has(capability))
-			ctx.add(
+	}
+
+	return false;
+}
+
+/** Author-only rules stricter than the server grammar; each fires only where the SDK pass stayed silent on that defect. */
+function checkStricterAuthorRules(m: Record<string, unknown>, contributes: Record<string, unknown> | undefined, ctx: Context): void {
+	if (nonEmptyString(m.version) && !isSemver(m.version))
+		ctx.add(
+			"plugin.json",
+			ctx.line("version"),
+			"error",
+			"MANIFEST_VERSION_INVALID",
+			`manifest version '${m.version}' must be a semantic version`,
+		);
+	if (nonEmptyString(m.entry) && m.entry.startsWith("./") && !isRelativeEntry(m.entry))
+		ctx.add(
+			"plugin.json",
+			ctx.line("entry"),
+			"error",
+			"MANIFEST_ENTRY_INVALID",
+			"manifest entry must be a relative path starting with './'",
+		);
+
+	if (contributes === undefined) return;
+	if (nonEmptyString(contributes.ui) && contributes.ui.startsWith("./") && !isRelativeEntry(contributes.ui))
+		contributionError("contributes.ui must be a relative path starting with './'", "contributes.ui", ctx);
+
+	if (isArray(contributes.routes)) {
+		for (let index = 0; index < contributes.routes.length; index += 1) {
+			const entry = contributes.routes[index];
+			if (!isRecord(entry)) continue;
+			if (nonEmptyString(entry.method) && !PLUGIN_HTTP_METHOD_SET.has(entry.method))
+				contributionError(
+					`contributes.routes[${index}].method must be one of ${PLUGIN_HTTP_METHODS.join(", ")}`,
+					`contributes.routes[${index}].method`,
+					ctx,
+				);
+		}
+	}
+
+	if (isArray(contributes.services)) {
+		const seen = new Set<string>();
+		for (let index = 0; index < contributes.services.length; index += 1) {
+			const entry = contributes.services[index];
+			if (!isRecord(entry)) continue;
+			const field = `contributes.services[${index}]`;
+			if (seen.has(display(entry.id))) contributionError(`${field} repeats a service id`, field, ctx);
+			seen.add(display(entry.id));
+		}
+	}
+}
+
+function mapIssue(issue: ManifestIssue, ctx: Context): void {
+	const { rule, path } = issue;
+	const params = issue.params ?? {};
+	const line = path === "" ? 1 : ctx.line(path.split(FIELD_ROOT_PATTERN)[0] ?? path);
+	const add = ctx.add;
+
+	switch (rule) {
+		case "manifest.not_object":
+			add("plugin.json", 1, "error", "MANIFEST_FIELD_INVALID", "manifest must be a JSON object");
+			return;
+		case "manifest.id_invalid":
+			mapRequiredString("id", ctx);
+			return;
+		case "manifest.name_invalid":
+			mapRequiredString("name", ctx);
+			return;
+		case "manifest.version_invalid":
+			mapRequiredString("version", ctx);
+			return;
+		case "manifest.entry_invalid":
+			mapRequiredString("entry", ctx);
+			return;
+		case "manifest.capabilities_invalid":
+			add("plugin.json", line, "error", "MANIFEST_CAPABILITIES_INVALID", "manifest capabilities must be an array of non-empty strings");
+			return;
+		case "manifest.capabilities_empty":
+			add("plugin.json", line, "error", "MANIFEST_CAPABILITIES_EMPTY", "manifest capabilities must contain at least one capability");
+			return;
+		case "manifest.capability_duplicate":
+			add(
 				"plugin.json",
 				line,
 				"error",
 				"MANIFEST_CAPABILITY_DUPLICATE",
-				`manifest capability '${capability}' is declared more than once`,
+				`manifest capability '${display(params.capability)}' is declared more than once`,
 			);
-		seen.add(capability);
-	}
-
-	return capabilities;
-}
-
-function checkPermissions(value: unknown, capabilities: readonly string[], apiVersion: 1 | 2, ctx: Context): void {
-	const line = ctx.line("permissions");
-	if (value === undefined) {
-		if (apiVersion === 2)
-			ctx.add("plugin.json", line, "error", "MANIFEST_PERMISSIONS_REQUIRED", "apiVersion 2 requires permissions for every capability");
-
-		return;
-	}
-	if (!isArray(value)) {
-		ctx.add("plugin.json", line, "error", "MANIFEST_PERMISSIONS_INVALID", "manifest permissions must be an array");
-		if (apiVersion === 2)
-			ctx.add("plugin.json", line, "error", "MANIFEST_PERMISSIONS_REQUIRED", "apiVersion 2 requires permissions for every capability");
-
-		return;
-	}
-	if (value.length > PLUGIN_MANIFEST_MAX_PERMISSIONS)
-		ctx.add(
-			"plugin.json",
-			line,
-			"error",
-			"MANIFEST_PERMISSIONS_INVALID",
-			`manifest permissions has too many entries (max ${PLUGIN_MANIFEST_MAX_PERMISSIONS})`,
-		);
-
-	const granted = new Set<string>();
-	for (let index = 0; index < value.length; index += 1) {
-		const entry = value[index];
-		const field = `permissions[${index}]`;
-		if (!isRecord(entry)) {
-			ctx.add("plugin.json", line, "error", "MANIFEST_PERMISSION_INVALID", `manifest ${field} must be an object`);
-			continue;
+			return;
+		case "manifest.capability_unsupported":
+			add(
+				"plugin.json",
+				line,
+				"error",
+				"MANIFEST_CAPABILITY_UNKNOWN",
+				`manifest capability '${display(params.capability)}' is not in PLUGIN_CAPABILITY_SET`,
+			);
+			return;
+		case "manifest.description_invalid":
+		case "manifest.license_invalid":
+			add("plugin.json", line, "error", "MANIFEST_FIELD_INVALID", `manifest field '${path}' must be a non-empty string`);
+			return;
+		case "manifest.homepage_invalid":
+			add(
+				"plugin.json",
+				line,
+				"error",
+				"MANIFEST_HOMEPAGE_INVALID",
+				"manifest homepage must be an absolute http(s) URL or a site-relative path",
+			);
+			return;
+		case "manifest.min_server_version_invalid":
+			add(
+				"plugin.json",
+				line,
+				"error",
+				"MANIFEST_MIN_SERVER_VERSION_INVALID",
+				`manifest minServerVersion must be a semantic version: ${display(valueAt(path, ctx))}`,
+			);
+			return;
+		case "manifest.csp_invalid":
+			add("plugin.json", line, "error", "MANIFEST_CSP_INVALID", "manifest csp must be an object");
+			return;
+		case "manifest.csp_directive_unsupported": {
+			const directive = display(params.directive);
+			add("plugin.json", line, "error", "MANIFEST_CSP_INVALID", `manifest csp directive '${directive}' is not supported`);
+			return;
 		}
-		const name = entry.name;
-		if (!(nonEmptyString(name) && PLUGIN_CAPABILITY_SET.has(name))) {
-			ctx.add("plugin.json", line, "error", "MANIFEST_PERMISSION_UNKNOWN", `manifest ${field}.name '${display(name)}' is not a capability`);
-			continue;
+		case "manifest.csp_directive_empty": {
+			const directive = display(params.directive);
+			const message = isArray(valueAt(path, ctx))
+				? `manifest csp.${directive} must contain at least one source`
+				: `manifest csp.${directive} must be an array of non-empty strings`;
+			add("plugin.json", line, "error", "MANIFEST_CSP_INVALID", message);
+			return;
 		}
-		if (granted.has(name)) ctx.add("plugin.json", line, "error", "MANIFEST_PERMISSION_DUPLICATE", `manifest repeats permission '${name}'`);
-		if (!nonEmptyString(entry.reason))
-			ctx.add("plugin.json", line, "error", "MANIFEST_PERMISSION_REASON_MISSING", `permission '${name}' needs a non-empty reason`);
-		granted.add(name);
-	}
-
-	if (apiVersion !== 2) return;
-	for (const capability of capabilities) {
-		if (granted.has(capability)) continue;
-		ctx.add("plugin.json", line, "error", "MANIFEST_PERMISSION_MISSING", `apiVersion 2 is missing a permission for '${capability}'`);
-	}
-}
-
-function checkContributions(value: unknown, ctx: Context): void {
-	if (value === undefined) return;
-	if (!isRecord(value)) {
-		addContributionError("contributes must be an object", "contributes", ctx);
-		return;
-	}
-
-	let total = checkOperationContributions(value.operations, ctx);
-	total += checkContributionIds(value.events, "contributes.events", PLUGIN_CONTRIBUTION_LIMITS.events, ctx);
-	total += checkProviders(value.providers, ctx);
-	total += checkRoutes(value.routes, ctx);
-	total += checkContributionIds(value.jobs, "contributes.jobs", PLUGIN_CONTRIBUTION_LIMITS.jobs, ctx);
-	if (value.ui !== undefined && !(nonEmptyString(value.ui) && isRelativeEntry(value.ui)))
-		addContributionError("contributes.ui must be a relative path starting with './'", "contributes.ui", ctx);
-	total += checkServices(value.services, "contributes.services", ctx, PLUGIN_CONTRIBUTION_LIMITS.services);
-	if (total > PLUGIN_CONTRIBUTION_LIMITS.total)
-		addContributionError(`contributes has too many entries (max ${PLUGIN_CONTRIBUTION_LIMITS.total})`, "contributes", ctx);
-}
-
-/** Reports a list longer than its SDK cap and returns its raw length for the total cap (0 when not an array). */
-function checkContributionLimit(value: unknown, field: string, max: number, ctx: Context): number {
-	const count = isArray(value) ? value.length : 0;
-	if (count > max) addContributionError(`${field} has too many entries (max ${max})`, field, ctx);
-
-	return count;
-}
-
-function addContributionError(message: string, field: string, ctx: Context): void {
-	const root = field.split(FIELD_ROOT_PATTERN)[0] ?? "contributes";
-	ctx.add("plugin.json", ctx.line(root), "error", "MANIFEST_CONTRIBUTION_INVALID", `manifest ${message} (${field})`);
-}
-
-function contributionEntry(
-	value: unknown,
-	field: string,
-	ctx: Context,
-	check: (entry: Record<string, unknown>, field: string) => void,
-): void {
-	if (!isArray(value)) {
-		addContributionError(`${field} must be an array`, field, ctx);
-		return;
-	}
-	for (let index = 0; index < value.length; index += 1) {
-		const entry = value[index];
-		const itemField = `${field}[${index}]`;
-		if (!isRecord(entry)) {
-			addContributionError(`${itemField} must be an object`, itemField, ctx);
-			continue;
+		case "manifest.csp_source_invalid": {
+			const source = display(params.source);
+			add("plugin.json", line, "error", "MANIFEST_CSP_INVALID", `manifest ${path} '${source}' is not a valid CSP source`);
+			return;
 		}
-		check(entry, itemField);
-	}
-}
-
-function checkOperationContributions(value: unknown, ctx: Context): number {
-	if (value === undefined) return 0;
-	const count = checkContributionLimit(value, "contributes.operations", PLUGIN_CONTRIBUTION_LIMITS.operations, ctx);
-	const seen = new Set<string>();
-	contributionEntry(value, "contributes.operations", ctx, (entry, field) => {
-		const id = entry.id;
-		if (!nonEmptyString(id) || id.length > PLUGIN_MANIFEST_MAX_ID_LENGTH || !PLUGIN_OPERATION_ID_PATTERN.test(id))
-			addContributionError(`${field}.id is not a valid operation id`, field, ctx);
-		if (typeof entry.phase !== "string" || !PLUGIN_OPERATION_PHASE_SET.has(entry.phase))
-			addContributionError(`${field}.phase must be one of ${PLUGIN_OPERATION_PHASE_LIST.join(", ")}`, `${field}.phase`, ctx);
-		if (entry.priority !== undefined && !(typeof entry.priority === "number" && Number.isInteger(entry.priority)))
-			addContributionError(`${field}.priority must be an integer`, `${field}.priority`, ctx);
-		const key = `${display(id)}:${display(entry.phase)}`;
-		if (seen.has(key)) addContributionError(`${field} is registered more than once`, field, ctx);
-		seen.add(key);
-	});
-
-	return count;
-}
-
-function checkContributionIds(value: unknown, field: string, max: number, ctx: Context): number {
-	if (value === undefined) return 0;
-	const count = checkContributionLimit(value, field, max, ctx);
-	const items = stringList(value);
-	if (!items) {
-		addContributionError(`${field} must be an array of non-empty strings`, field, ctx);
-
-		return count;
-	}
-	const seen = new Set<string>();
-	for (const item of items) {
-		if (item.length > PLUGIN_MANIFEST_MAX_ID_LENGTH)
-			addContributionError(`${field} entry '${item}' is longer than ${PLUGIN_MANIFEST_MAX_ID_LENGTH} characters`, field, ctx);
-		if (seen.has(item)) addContributionError(`${field} repeats '${item}'`, field, ctx);
-		seen.add(item);
-	}
-
-	return count;
-}
-
-function checkProviders(value: unknown, ctx: Context): number {
-	if (value === undefined) return 0;
-	const count = checkContributionLimit(value, "contributes.providers", PLUGIN_CONTRIBUTION_LIMITS.providers, ctx);
-	const seen = new Set<string>();
-	const perKind = new Map<string, number>();
-	contributionEntry(value, "contributes.providers", ctx, (entry, field) => {
-		if (!(nonEmptyString(entry.id) && entry.id.length <= PLUGIN_MANIFEST_MAX_ID_LENGTH && PLUGIN_OPERATION_ID_PATTERN.test(entry.id)))
-			addContributionError(`${field}.id is not a valid provider id`, field, ctx);
-		if (typeof entry.kind !== "string" || !PROVIDER_KINDS.has(entry.kind))
-			addContributionError(`${field}.kind must be one of ${[...PROVIDER_KINDS].join(", ")}`, `${field}.kind`, ctx);
-		if (typeof entry.kind === "string" && PROVIDER_KINDS.has(entry.kind)) perKind.set(entry.kind, (perKind.get(entry.kind) ?? 0) + 1);
-		const key = `${display(entry.id)}:${display(entry.kind)}`;
-		if (seen.has(key)) addContributionError(`${field} is registered more than once`, field, ctx);
-		seen.add(key);
-	});
-	for (const kind of PLUGIN_PROVIDER_KINDS) {
-		const kindCount = perKind.get(kind) ?? 0;
-		const max = PLUGIN_PROVIDER_KIND_MAXIMA[kind];
-		if (kindCount > max)
-			addContributionError(`contributes.providers has too many '${kind}' providers (max ${max})`, "contributes.providers", ctx);
-	}
-
-	return count;
-}
-
-function checkRoutes(value: unknown, ctx: Context): number {
-	if (value === undefined) return 0;
-	const count = checkContributionLimit(value, "contributes.routes", PLUGIN_CONTRIBUTION_LIMITS.routes, ctx);
-	const seen = new Set<string>();
-	contributionEntry(value, "contributes.routes", ctx, (entry, field) => {
-		if (typeof entry.method !== "string" || !PLUGIN_HTTP_METHOD_SET.has(entry.method))
-			addContributionError(`${field}.method must be one of ${PLUGIN_HTTP_METHODS.join(", ")}`, `${field}.method`, ctx);
-		if (!(nonEmptyString(entry.path) && entry.path.startsWith("/")))
-			addContributionError(`${field}.path must be a non-empty string starting with '/'`, `${field}.path`, ctx);
-		if (typeof entry.access !== "string" || !PLUGIN_ROUTE_ACCESS_LEVEL_SET.has(entry.access))
-			addContributionError(`${field}.access must be public, user or admin`, `${field}.access`, ctx);
-		const key = `${typeof entry.method === "string" ? entry.method.toUpperCase() : display(entry.method)}:${display(entry.path)}`;
-		if (seen.has(key)) addContributionError(`${field} is registered more than once`, field, ctx);
-		seen.add(key);
-	});
-
-	return count;
-}
-
-function checkServices(value: unknown, field: string, ctx: Context, max?: number): number {
-	if (value === undefined) return 0;
-	let count = isArray(value) ? value.length : 0;
-	if (max !== undefined) count = checkContributionLimit(value, field, max, ctx);
-	const seen = new Set<string>();
-	contributionEntry(value, field, ctx, (entry, itemField) => {
-		if (!(nonEmptyString(entry.id) && entry.id.length <= PLUGIN_MANIFEST_MAX_ID_LENGTH && SERVICE_ID_PATTERN.test(entry.id)))
-			addContributionError(`${itemField}.id is not a valid service id`, itemField, ctx);
-		if (!(nonEmptyString(entry.version) && entry.version.length <= PLUGIN_MANIFEST_MAX_VERSION_LENGTH))
-			addContributionError(`${itemField}.version must be a non-empty string`, `${itemField}.version`, ctx);
-		if (seen.has(display(entry.id))) addContributionError(`${itemField} repeats a service id`, itemField, ctx);
-		seen.add(display(entry.id));
-	});
-
-	return count;
-}
-
-function checkDependencies(m: Record<string, unknown>, ctx: Context): void {
-	const ids = checkDependencyList(m.dependencies, ctx);
-	checkServices(m.provides, "provides", ctx, PLUGIN_MANIFEST_MAX_SERVICES);
-	checkServices(m.requires, "requires", ctx, PLUGIN_MANIFEST_MAX_SERVICES);
-	checkConflicts(m.conflictsWith, ids, ctx);
-}
-
-function checkDependencyList(value: unknown, ctx: Context): Set<string> {
-	const ids = new Set<string>();
-	if (value === undefined) return ids;
-	const line = ctx.line("dependencies");
-	if (!isArray(value)) {
-		ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", "manifest dependencies must be an array");
-		return ids;
-	}
-	if (value.length > PLUGIN_MANIFEST_MAX_DEPENDENCIES)
-		ctx.add(
-			"plugin.json",
-			line,
-			"error",
-			"MANIFEST_DEPENDENCY_INVALID",
-			`manifest dependencies has too many entries (max ${PLUGIN_MANIFEST_MAX_DEPENDENCIES})`,
-		);
-
-	for (let index = 0; index < value.length; index += 1) {
-		const entry = value[index];
-		const field = `dependencies[${index}]`;
-		if (!isRecord(entry)) {
-			ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${field} must be an object`);
-			continue;
+		case "manifest.csp_too_many_sources":
+			add("plugin.json", line, "error", "MANIFEST_CSP_INVALID", `manifest csp has too many sources in total (max ${display(params.max)})`);
+			return;
+		case "manifest.api_version_unsupported":
+			add(
+				"plugin.json",
+				line,
+				"error",
+				"MANIFEST_API_VERSION_INVALID",
+				`manifest apiVersion ${display(valueAt(path, ctx))} must be 1 or 2`,
+			);
+			return;
+		case "manifest.isolation_unsupported":
+			add(
+				"plugin.json",
+				line,
+				"error",
+				"MANIFEST_ISOLATION_INVALID",
+				`manifest isolation ${display(valueAt(path, ctx))} is not supported; use 'in-process'`,
+			);
+			return;
+		case "manifest.permissions_invalid":
+			add("plugin.json", line, "error", "MANIFEST_PERMISSIONS_INVALID", "manifest permissions must be an array");
+			return;
+		case "manifest.permissions_too_many":
+			add(
+				"plugin.json",
+				line,
+				"error",
+				"MANIFEST_PERMISSIONS_INVALID",
+				`manifest permissions has too many entries (max ${display(params.max)})`,
+			);
+			return;
+		case "manifest.permission_invalid":
+			if (path.endsWith(".name"))
+				add(
+					"plugin.json",
+					line,
+					"error",
+					"MANIFEST_PERMISSION_UNKNOWN",
+					`manifest ${path} '${display(valueAt(path, ctx))}' is not a capability`,
+				);
+			else add("plugin.json", line, "error", "MANIFEST_PERMISSION_INVALID", `manifest ${path} must be an object`);
+			return;
+		case "manifest.permission_unsupported":
+			add("plugin.json", line, "error", "MANIFEST_PERMISSION_UNKNOWN", `manifest ${path} '${display(params.name)}' is not a capability`);
+			return;
+		case "manifest.permission_duplicate":
+			add("plugin.json", line, "error", "MANIFEST_PERMISSION_DUPLICATE", `manifest repeats permission '${display(params.name)}'`);
+			return;
+		case "manifest.permission_reason_empty":
+			add(
+				"plugin.json",
+				line,
+				"error",
+				"MANIFEST_PERMISSION_REASON_MISSING",
+				`permission '${display(params.name)}' needs a non-empty reason`,
+			);
+			return;
+		case "manifest.permissions_required":
+			add("plugin.json", line, "error", "MANIFEST_PERMISSIONS_REQUIRED", "apiVersion 2 requires permissions for every capability");
+			return;
+		case "manifest.permission_missing":
+			add(
+				"plugin.json",
+				line,
+				"error",
+				"MANIFEST_PERMISSION_MISSING",
+				`apiVersion 2 is missing a permission for '${display(params.capability)}'`,
+			);
+			return;
+		case "manifest.contributions_invalid":
+			contributionError("contributes must be an object", "contributes", ctx);
+			return;
+		case "manifest.contribution_list_invalid":
+			contributionError(`${path} must be an array`, path, ctx);
+			return;
+		case "manifest.contribution_list_too_many":
+			contributionError(`${path} has too many entries (max ${display(params.max)})`, path, ctx);
+			return;
+		case "manifest.contributions_too_many":
+			contributionError(`contributes has too many entries (max ${display(params.max)})`, "contributes", ctx);
+			return;
+		case "manifest.contribution_ui_invalid":
+			contributionError("contributes.ui must be a relative path starting with './'", "contributes.ui", ctx);
+			return;
+		case "manifest.contribution_entry_invalid": {
+			const parent = path.replace(INDEX_SUFFIX_PATTERN, "");
+			if (parent === "contributes.events" || parent === "contributes.jobs")
+				contributionError(
+					`${parent} entry '${display(valueAt(path, ctx))}' is longer than ${PLUGIN_MANIFEST_MAX_ID_LENGTH} characters`,
+					parent,
+					ctx,
+				);
+			else contributionError(`${path} must be an object`, path, ctx);
+			return;
 		}
-		const id = entry.id;
-		if (!(nonEmptyString(id) && id.length <= PLUGIN_MANIFEST_MAX_ID_LENGTH && PLUGIN_ID_PATTERN.test(id)))
-			ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${field}.id must be a valid plugin id`);
-		if (!(nonEmptyString(entry.version) && entry.version.length <= PLUGIN_MANIFEST_MAX_VERSION_LENGTH))
-			ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${field}.version must be a non-empty string`);
-		if (entry.optional !== undefined && typeof entry.optional !== "boolean")
-			ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${field}.optional must be a boolean`);
-		if (typeof id === "string" && ids.has(id))
-			ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_DUPLICATE", `manifest repeats dependency '${id}'`);
-		if (typeof id === "string") ids.add(id);
-	}
-
-	return ids;
-}
-
-function checkConflicts(value: unknown, ids: ReadonlySet<string>, ctx: Context): void {
-	if (value === undefined) return;
-	const line = ctx.line("conflictsWith");
-	const conflicts = stringList(value);
-	if (!conflicts) {
-		ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", "manifest conflictsWith must be an array of plugin ids");
-		return;
-	}
-	if (conflicts.length > PLUGIN_MANIFEST_MAX_CONFLICTS)
-		ctx.add(
-			"plugin.json",
-			line,
-			"error",
-			"MANIFEST_DEPENDENCY_INVALID",
-			`manifest conflictsWith has too many entries (max ${PLUGIN_MANIFEST_MAX_CONFLICTS})`,
-		);
-
-	const seen = new Set<string>();
-	for (let index = 0; index < conflicts.length; index += 1) {
-		const id = conflicts[index];
-		const field = `conflictsWith[${index}]`;
-		if (id.length > PLUGIN_MANIFEST_MAX_ID_LENGTH || !PLUGIN_ID_PATTERN.test(id))
-			ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${field} '${id}' must be a valid plugin id`);
-		if (seen.has(id)) ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_DUPLICATE", `manifest repeats conflict '${id}'`);
-		if (ids.has(id))
-			ctx.add(
+		case "manifest.contribution_duplicate": {
+			const parent = path.replace(INDEX_SUFFIX_PATTERN, "");
+			if (parent === "contributes.events" || parent === "contributes.jobs")
+				contributionError(`${parent} repeats '${display(valueAt(path, ctx))}'`, parent, ctx);
+			else contributionError(`${path} is registered more than once`, path, ctx);
+			return;
+		}
+		case "manifest.operation_id_invalid":
+			contributionError(`${path} is not a valid operation id`, path.slice(0, -".id".length), ctx);
+			return;
+		case "manifest.operation_phase_unsupported":
+			contributionError(`${path} must be one of ${PLUGIN_OPERATION_PHASE_LIST.join(", ")}`, path, ctx);
+			return;
+		case "manifest.operation_priority_invalid":
+			contributionError(`${path} must be an integer`, path, ctx);
+			return;
+		case "manifest.provider_id_invalid":
+			contributionError(`${path} is not a valid provider id`, path.slice(0, -".id".length), ctx);
+			return;
+		case "manifest.provider_kind_unsupported":
+			contributionError(`${path} must be one of ${PLUGIN_PROVIDER_KINDS.join(", ")}`, path, ctx);
+			return;
+		case "manifest.provider_kind_limit": {
+			const kind = display(params.kind);
+			if (ctx.providerKindsReported.has(kind)) return;
+			ctx.providerKindsReported.add(kind);
+			contributionError(
+				`contributes.providers has too many '${kind}' providers (max ${display(params.max)})`,
+				"contributes.providers",
+				ctx,
+			);
+			return;
+		}
+		case "manifest.route_invalid": {
+			const entry = valueAt(path, ctx);
+			const record = isRecord(entry) ? entry : undefined;
+			if (record === undefined || !nonEmptyString(record.method))
+				contributionError(`${path}.method must be one of ${PLUGIN_HTTP_METHODS.join(", ")}`, `${path}.method`, ctx);
+			if (record === undefined || !(nonEmptyString(record.path) && record.path.startsWith("/")))
+				contributionError(`${path}.path must be a non-empty string starting with '/'`, `${path}.path`, ctx);
+			return;
+		}
+		case "manifest.route_access_unsupported":
+			contributionError(`${path} must be public, user or admin`, path, ctx);
+			return;
+		case "manifest.dependencies_invalid":
+			add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", "manifest dependencies must be an array");
+			return;
+		case "manifest.dependencies_too_many":
+			add(
+				"plugin.json",
+				line,
+				"error",
+				"MANIFEST_DEPENDENCY_INVALID",
+				`manifest dependencies has too many entries (max ${display(params.max)})`,
+			);
+			return;
+		case "manifest.dependency_invalid":
+			if (path.endsWith(".id"))
+				add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${path} must be a valid plugin id`);
+			else if (path.endsWith(".optional"))
+				add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${path} must be a boolean`);
+			else add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${path} must be an object`);
+			return;
+		case "manifest.dependency_duplicate":
+			add(
+				"plugin.json",
+				line,
+				"error",
+				"MANIFEST_DEPENDENCY_DUPLICATE",
+				`manifest repeats dependency '${display(valueAt(`${path}.id`, ctx))}'`,
+			);
+			return;
+		case "manifest.conflicts_invalid":
+			add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", "manifest conflictsWith must be an array of plugin ids");
+			return;
+		case "manifest.conflicts_too_many":
+			add(
+				"plugin.json",
+				line,
+				"error",
+				"MANIFEST_DEPENDENCY_INVALID",
+				`manifest conflictsWith has too many entries (max ${display(params.max)})`,
+			);
+			return;
+		case "manifest.conflict_invalid":
+			add(
+				"plugin.json",
+				line,
+				"error",
+				"MANIFEST_DEPENDENCY_INVALID",
+				`manifest ${path} '${display(valueAt(path, ctx))}' must be a valid plugin id`,
+			);
+			return;
+		case "manifest.conflict_duplicate":
+			add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_DUPLICATE", `manifest repeats conflict '${display(valueAt(path, ctx))}'`);
+			return;
+		case "manifest.dependency_conflict_overlap":
+			add(
 				"plugin.json",
 				line,
 				"error",
 				"MANIFEST_DEPENDENCY_CONFLICT",
-				`manifest ${field} '${id}' is both a dependency and a conflict`,
+				`manifest ${path} '${display(valueAt(path, ctx))}' is both a dependency and a conflict`,
 			);
-		seen.add(id);
-	}
-}
-
-function checkHosts(value: unknown, ctx: Context): void {
-	if (value === undefined) return;
-	const hosts = stringList(value);
-	if (!hosts) {
-		ctx.add("plugin.json", ctx.line("hosts"), "error", "MANIFEST_HOSTS_INVALID", "manifest hosts must be an array of non-empty strings");
-		return;
-	}
-	if (hosts.length > PLUGIN_MANIFEST_MAX_HOSTS)
-		ctx.add(
-			"plugin.json",
-			ctx.line("hosts"),
-			"error",
-			"MANIFEST_HOSTS_INVALID",
-			`manifest hosts has too many entries (max ${PLUGIN_MANIFEST_MAX_HOSTS})`,
-		);
-	for (let index = 0; index < hosts.length; index += 1) {
-		const host = hosts[index];
-		if (host.length > PLUGIN_MANIFEST_MAX_HOST_LENGTH || host.startsWith("//") || host.includes("*")) {
-			hostError(index, host, ctx);
-			continue;
-		}
-		try {
-			const url = new URL(host.includes("://") ? host : `https://${host}`);
-			if (
-				!HOST_PROTOCOLS.has(url.protocol) ||
-				url.pathname !== "/" ||
-				url.search ||
-				url.hash ||
-				url.username ||
-				url.password ||
-				!PLUGIN_HOST_NAME_PATTERN.test(url.hostname)
-			)
-				hostError(index, host, ctx);
-		} catch {
-			hostError(index, host, ctx);
-		}
-	}
-}
-
-function hostError(index: number, host: string, ctx: Context): void {
-	ctx.add(
-		"plugin.json",
-		ctx.line("hosts"),
-		"error",
-		"MANIFEST_HOST_INVALID",
-		`manifest hosts[${index}] '${host}' must be a plain http(s) host without wildcard or path`,
-	);
-}
-
-function checkQuotas(value: unknown, ctx: Context): void {
-	if (value === undefined) return;
-	if (!isRecord(value)) {
-		ctx.add("plugin.json", ctx.line("quotas"), "error", "MANIFEST_QUOTAS_INVALID", "manifest quotas must be an object");
-		return;
-	}
-	for (const [name, max] of Object.entries(PLUGIN_QUOTA_MAX)) {
-		const quota = value[name];
-		if (quota === undefined) continue;
-		if (typeof quota !== "number" || !Number.isFinite(quota) || quota <= 0 || quota > max)
-			ctx.add(
+			return;
+		case "manifest.service_contracts_invalid":
+			contributionError(`${path} must be an array`, path, ctx);
+			return;
+		case "manifest.service_contracts_too_many":
+			contributionError(`${path} has too many entries (max ${display(params.max)})`, path, ctx);
+			return;
+		case "manifest.service_contract_invalid":
+			mapServiceContractInvalid(path, ctx);
+			return;
+		case "manifest.service_contract_duplicate":
+			contributionError(`${path} repeats a service id`, path, ctx);
+			return;
+		case "manifest.hosts_invalid":
+			add("plugin.json", line, "error", "MANIFEST_HOSTS_INVALID", "manifest hosts must be an array of non-empty strings");
+			return;
+		case "manifest.hosts_too_many":
+			add("plugin.json", line, "error", "MANIFEST_HOSTS_INVALID", `manifest hosts has too many entries (max ${display(params.max)})`);
+			return;
+		case "manifest.host_invalid":
+			add(
 				"plugin.json",
-				ctx.line("quotas"),
+				line,
+				"error",
+				"MANIFEST_HOST_INVALID",
+				`manifest ${path} '${display(valueAt(path, ctx))}' must be a plain http(s) host without wildcard or path`,
+			);
+			return;
+		case "manifest.host_wildcard_unsupported":
+			add(
+				"plugin.json",
+				line,
+				"error",
+				"MANIFEST_HOST_INVALID",
+				`manifest ${path} '${display(params.host)}' must be a plain http(s) host without wildcard or path`,
+			);
+			return;
+		case "manifest.quotas_invalid":
+			add("plugin.json", line, "error", "MANIFEST_QUOTAS_INVALID", "manifest quotas must be an object");
+			return;
+		case "manifest.quota_invalid":
+			add(
+				"plugin.json",
+				line,
 				"error",
 				"MANIFEST_QUOTA_INVALID",
-				`manifest quotas.${name} must be a number greater than 0 and at most ${max}`,
+				`manifest ${path} must be a number greater than 0 and at most ${display(params.max)}`,
 			);
+			return;
+		case "manifest.checksum_invalid":
+			add("plugin.json", line, "error", "MANIFEST_CHECKSUM_INVALID", "manifest checksum must be sha256-<64 lowercase hex chars>");
+			return;
+		case "manifest.signature_invalid":
+			add("plugin.json", line, "error", "MANIFEST_SIGNATURE_INVALID", "manifest signature must be base64url (32-512 chars)");
+			return;
+		default:
+			add("plugin.json", line, "error", "MANIFEST_FIELD_INVALID", `manifest invalid at ${path}`);
+			return;
 	}
 }
 
-function checkDigest(value: unknown, field: "checksum" | "signature", pattern: RegExp, format: string, ctx: Context): void {
-	if (value === undefined) return;
-	if (typeof value !== "string" || !pattern.test(value))
-		ctx.add("plugin.json", ctx.line(field), "error", `MANIFEST_${field.toUpperCase()}_INVALID`, `manifest ${field} must be ${format}`);
-}
-
-function checkCsp(value: unknown, ctx: Context): void {
-	if (value === undefined) return;
-	if (!isRecord(value)) {
-		ctx.add("plugin.json", ctx.line("csp"), "error", "MANIFEST_CSP_INVALID", "manifest csp must be an object");
+function mapRequiredString(field: string, ctx: Context): void {
+	const value = ctx.value[field];
+	if (value === undefined) {
+		ctx.add("plugin.json", 1, "error", "MANIFEST_FIELD_REQUIRED", `manifest requires field '${field}'`);
 		return;
 	}
-	for (const [directive, sources] of Object.entries(value)) {
-		if (!PLUGIN_CSP_DIRECTIVE_SET.has(directive))
-			ctx.add("plugin.json", ctx.line("csp"), "error", "MANIFEST_CSP_INVALID", `manifest csp directive '${directive}' is not supported`);
-		if (!stringList(sources))
+	if (!nonEmptyString(value)) {
+		ctx.add("plugin.json", ctx.line(field), "error", "MANIFEST_FIELD_INVALID", `manifest field '${field}' must be a non-empty string`);
+		return;
+	}
+	switch (field) {
+		case "id":
 			ctx.add(
 				"plugin.json",
-				ctx.line("csp"),
+				ctx.line(field),
 				"error",
-				"MANIFEST_CSP_INVALID",
-				`manifest csp.${directive} must be an array of non-empty strings`,
+				"MANIFEST_ID_INVALID",
+				`manifest id '${value}' must match ${PLUGIN_ID_PATTERN.source}`,
 			);
+			return;
+		case "entry":
+			ctx.add(
+				"plugin.json",
+				ctx.line(field),
+				"error",
+				"MANIFEST_ENTRY_INVALID",
+				"manifest entry must be a relative path starting with './'",
+			);
+			return;
+		default:
+			// name/version are reported as field errors above; a non-empty
+			// invalid version is the stricter semver supplement's job.
+			ctx.add("plugin.json", ctx.line(field), "error", "MANIFEST_FIELD_INVALID", `manifest field '${field}' must be a non-empty string`);
+			return;
 	}
+}
+
+function mapServiceContractInvalid(path: string, ctx: Context): void {
+	if (path.startsWith("dependencies[")) {
+		ctx.add("plugin.json", ctx.line("dependencies"), "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${path} must be a non-empty string`);
+		return;
+	}
+	if (path.endsWith(".id")) contributionError(`${path} is not a valid service id`, path.slice(0, -".id".length), ctx);
+	else if (path.endsWith(".version")) contributionError(`${path} must be a non-empty string`, path, ctx);
+	else contributionError(`${path} must be an object`, path, ctx);
+}
+
+function contributionError(message: string, field: string, ctx: Context): void {
+	const root = field.split(FIELD_ROOT_PATTERN)[0] ?? "contributes";
+	ctx.add("plugin.json", ctx.line(root), "error", "MANIFEST_CONTRIBUTION_INVALID", `manifest ${message} (${field})`);
+}
+
+/** Reads `contributes.routes[0].method`-style paths out of the parsed manifest. */
+function valueAt(path: string, ctx: Context): unknown {
+	let current: unknown = ctx.value;
+	for (const part of path.replaceAll(INDEX_PATTERN, ".$1").split(".")) {
+		if (part === "") continue;
+		if (isArray(current)) {
+			const index = Number(part);
+			current = Number.isInteger(index) ? current[index] : undefined;
+		} else if (isRecord(current)) current = current[part];
+		else return undefined;
+	}
+
+	return current;
 }

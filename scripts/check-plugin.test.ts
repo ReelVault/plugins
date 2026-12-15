@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
-import { PLUGIN_CAPABILITIES } from "@reelvault/sdk/plugin";
+import { PLUGIN_CAPABILITIES, PLUGIN_CSP_MAX_SOURCES, validateManifestDocument } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
 import { formatReport, runCheckPlugin } from "./check-plugin";
 import type { Diagnostic } from "./lib/check-plugin/common";
@@ -1070,6 +1070,167 @@ describe("check-plugin", () => {
 			"manifest quotas.storageBytes must be a number greater than 0 and at most 1073741824",
 		]);
 		expect(report.errors).toBe(1);
+	});
+
+	test("rejects CSP sources carrying a path, non-string sources and empty directives", async () => {
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+
+		write("plugin.json", manifest({ csp: { "img-src": ["https://example.com/logo.png"] } }));
+		const withPath = await runCheckPlugin({ dir });
+		expect(summary(withPath)).toContainEqual([
+			"MANIFEST_CSP_INVALID",
+			"manifest csp.img-src[0] 'https://example.com/logo.png' is not a valid CSP source",
+		]);
+		expect(withPath.errors).toBe(1);
+
+		write("plugin.json", manifest({ csp: { "img-src": [7] } }));
+		const nonString = await runCheckPlugin({ dir });
+		expect(summary(nonString)).toContainEqual(["MANIFEST_CSP_INVALID", "manifest csp.img-src[0] '7' is not a valid CSP source"]);
+		expect(nonString.errors).toBe(1);
+
+		write("plugin.json", manifest({ csp: { "img-src": [] } }));
+		const empty = await runCheckPlugin({ dir });
+		expect(summary(empty)).toContainEqual(["MANIFEST_CSP_INVALID", "manifest csp.img-src must contain at least one source"]);
+		expect(empty.errors).toBe(1);
+
+		write("plugin.json", manifest({ csp: { "img-src": "https://example.com" } }));
+		const nonArray = await runCheckPlugin({ dir });
+		expect(summary(nonArray)).toContainEqual(["MANIFEST_CSP_INVALID", "manifest csp.img-src must be an array of non-empty strings"]);
+		expect(nonArray.errors).toBe(1);
+	});
+
+	test("caps total CSP sources across directives at the SDK limit, accepting the boundary", async () => {
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+		const sources = repeated(PLUGIN_CSP_MAX_SOURCES + 1, (index) => `https://cdn${index}.example.com`);
+		const split = (count: number): Record<string, unknown> => ({
+			"img-src": sources.slice(0, 30),
+			"media-src": sources.slice(30, count),
+		});
+
+		write("plugin.json", manifest({ csp: split(PLUGIN_CSP_MAX_SOURCES) }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		write("plugin.json", manifest({ csp: split(PLUGIN_CSP_MAX_SOURCES + 1) }));
+		const over = await runCheckPlugin({ dir });
+		expect(summary(over)).toContainEqual([
+			"MANIFEST_CSP_INVALID",
+			`manifest csp has too many sources in total (max ${PLUGIN_CSP_MAX_SOURCES})`,
+		]);
+		expect(over.errors).toBe(1);
+	});
+
+	test("agrees with the SDK manifest validator on a shared valid/invalid corpus", async () => {
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+
+		const valid: Array<[string, Record<string, unknown>]> = [
+			[
+				"kitchen-sink v2",
+				{
+					apiVersion: 2,
+					permissions: [
+						{ name: "httpFetch", reason: "fetch artwork" },
+						{ name: "storage", reason: "persist settings" },
+					],
+					description: "Demo plugin",
+					homepage: "https://example.com/plugins/demo",
+					license: "MIT",
+					minServerVersion: "1.0.0",
+					csp: { "img-src": ["https://images.example.com"] },
+					isolation: "in-process",
+					contributes: {
+						operations: [{ id: "search.query", phase: "before", priority: 10 }],
+						events: ["media.added"],
+						providers: [{ id: "demo.metadata", kind: "metadata" }],
+						routes: [{ method: "GET", path: "/demo/items", access: "user" }],
+						jobs: ["demo.sync"],
+						ui: "./ui.js",
+						services: [{ id: "demo.service", version: "1.0.0" }],
+					},
+					dependencies: [{ id: "org.reelvault.base", version: "1.0.0" }],
+					conflictsWith: ["org.reelvault.other"],
+					provides: [{ id: "demo.service", version: "1.0.0" }],
+					requires: [{ id: "other.service", version: "1.0.0" }],
+					hosts: ["example.com"],
+					quotas: { storageBytes: 1024 },
+					checksum: `sha256-${"a".repeat(64)}`,
+				},
+			],
+		];
+		const invalid: Array<[string, Record<string, unknown>]> = [
+			["bad id", { id: "bad id" }],
+			["unknown capability", { capabilities: ["storage", "telepathy"] }],
+			["duplicate capability", { capabilities: ["storage", "storage"] }],
+			["wildcard host", { hosts: ["*.example.com"] }],
+			["host with path", { hosts: ["example.com/api"] }],
+			["zero quota", { quotas: { storageBytes: 0 } }],
+			["bad checksum", { checksum: "sha256-xyz" }],
+			["bad signature", { signature: "short" }],
+			["unsupported isolation", { isolation: "process" }],
+			["unsupported apiVersion", { apiVersion: 3 }],
+			["v2 missing permission", { apiVersion: 2, permissions: [{ name: "httpFetch", reason: "fetch" }] }],
+			[
+				"dependency also conflict",
+				{ dependencies: [{ id: "org.reelvault.base", version: "1.0.0" }], conflictsWith: ["org.reelvault.base"] },
+			],
+			["bad operation phase", { contributes: { operations: [{ id: "search.query", phase: "during" }] } }],
+			["bad provider kind", { contributes: { providers: [{ id: "demo.metadata", kind: "telemetry" }] } }],
+			["bad route access", { contributes: { routes: [{ method: "GET", path: "/demo", access: "guest" }] } }],
+			["csp source with path", { csp: { "img-src": ["https://example.com/logo.png"] } }],
+			["csp over source cap", { csp: { "img-src": repeated(PLUGIN_CSP_MAX_SOURCES + 1, (index) => `https://cdn${index}.example.com`) } }],
+		];
+
+		for (const [label, overrides] of valid) {
+			const document = JSON.parse(manifest(overrides)) as Record<string, unknown>;
+			expect(validateManifestDocument(document), label).toEqual([]);
+			write("plugin.json", manifest(overrides));
+			expect(summary(await runCheckPlugin({ dir })), label).toEqual([[...TESTS_MISSING]]);
+		}
+		for (const [label, overrides] of invalid) {
+			const document = { ...(JSON.parse(manifest(overrides)) as Record<string, unknown>) };
+			expect(validateManifestDocument(document).length, label).toBeGreaterThan(0);
+			write("plugin.json", manifest(overrides));
+			const report = await runCheckPlugin({ dir });
+			expect(report.errors, label).toBeGreaterThan(0);
+			// No double-reporting: no two diagnostics share code+message.
+			const seen = new Set(summary(report).map(([code, message]) => `${code} ${message}`));
+			expect(seen.size, label).toBe(summary(report).length);
+		}
+	});
+
+	test("keeps checker-stricter author rules the SDK intentionally does not enforce", async () => {
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.storage.set("key", 1);\n');
+
+		// The server accepts any non-empty route method; the author checker
+		// keeps restricting contributed routes to PLUGIN_HTTP_METHODS.
+		const stricter: Array<[string, Record<string, unknown>]> = [
+			["non-semver version", { version: "banana" }],
+			["entry traversing above the plugin", { entry: "./../evil.ts" }],
+			["route method outside PLUGIN_HTTP_METHODS", { contributes: { routes: [{ method: "FETCH", path: "/demo", access: "user" }] } }],
+			[
+				"duplicate contributes.services entry",
+				{
+					contributes: {
+						services: [
+							{ id: "demo.service", version: "1.0.0" },
+							{ id: "demo.service", version: "1.0.0" },
+						],
+					},
+				},
+			],
+		];
+		for (const [label, overrides] of stricter) {
+			const document = JSON.parse(manifest(overrides)) as Record<string, unknown>;
+			// package.json version sync is a checker rule too, so a non-semver
+			// manifest version is checked without the fixture package.json.
+			expect(validateManifestDocument(document), label).toEqual([]);
+			write("plugin.json", manifest(overrides));
+			const report = await runCheckPlugin({ dir });
+			expect(report.errors, label).toBeGreaterThan(0);
+		}
 	});
 
 	test("emits machine-readable diagnostics with severity in JSON mode", async () => {
