@@ -17,6 +17,20 @@ const config: WebhooksConfig = {
 	onPlaybackStopped: false,
 };
 
+describe("webhook status", () => {
+	test("status version equals the packaged plugin.json version", async () => {
+		const manifest: unknown = JSON.parse(await Bun.file(new URL("../plugins/webhooks/plugin.json", import.meta.url)).text());
+		const packagedVersion = typeof manifest === "object" && manifest !== null ? Reflect.get(manifest, "version") : undefined;
+		expect(typeof packagedVersion).toBe("string");
+
+		const host = createPluginTestHost({ config });
+		const manager = new WebhookManager(host, config);
+		const status = await manager.getStatus();
+
+		expect(status.version).toBe(packagedVersion);
+	});
+});
+
 describe("webhook delivery", () => {
 	test("unload cancels a queued retry instead of letting its timer outlive the plugin", async () => {
 		const host = createPluginTestHost({ config });

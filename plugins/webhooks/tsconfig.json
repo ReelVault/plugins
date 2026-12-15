@@ -26,6 +26,7 @@
 		"esModuleInterop": true,
 		"allowSyntheticDefaultImports": true,
 		"forceConsistentCasingInFileNames": true,
+		"resolveJsonModule": true,
 		"isolatedModules": true,
 		"verbatimModuleSyntax": false,
 		"skipLibCheck": true,
@@ -35,6 +36,6 @@
 			"@/*": ["./src/*"]
 		}
 	},
-	"include": ["**/*.ts"],
+	"include": ["**/*.ts", "plugin.json"],
 	"exclude": ["node_modules", "dist", "ui"]
 }

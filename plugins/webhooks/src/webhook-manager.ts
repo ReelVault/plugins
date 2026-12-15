@@ -1,5 +1,6 @@
 import type { PluginHost } from "@reelvault/sdk/plugin";
 import type { WebhooksConfig } from "../config";
+import manifest from "../plugin.json" with { type: "json" };
 import type { WebhookDeliveryLog, WebhookEventName, WebhooksStatusResponse, WebhookTarget, WebhookTestResult } from "../types";
 
 const LOG_KEY = "delivery_log";
@@ -68,7 +69,7 @@ export class WebhookManager {
 		const last = log[0];
 		return {
 			enabled: this.activeTargets().length > 0,
-			version: "1.0.0",
+			version: manifest.version,
 			config: {
 				discordConfigured: Boolean(this.config.discordWebhookUrl),
 				discordEnabled: this.config.discordEnabled,
