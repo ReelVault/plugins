@@ -2,7 +2,12 @@
 import {
 	PLUGIN_CAPABILITY_SET,
 	PLUGIN_CSP_DIRECTIVE_SET,
+	PLUGIN_ID_PATTERN,
+	PLUGIN_OPERATION_ID_PATTERN,
+	PLUGIN_OPERATION_PHASE_LIST,
+	PLUGIN_OPERATION_PHASE_SET,
 	PLUGIN_PROVIDER_KINDS,
+	PLUGIN_QUOTA_MAX,
 	PLUGIN_ROUTE_ACCESS_LEVEL_SET,
 	SERVICE_ID_PATTERN,
 } from "@reelvault/sdk/plugin";
@@ -20,21 +25,12 @@ import {
 	stringList,
 } from "./common";
 
-const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const OPERATION_ID_PATTERN = /^[a-z][a-z0-9]*(?:\.[a-z][a-z0-9]*)*$/;
 const CHECKSUM_PATTERN = /^sha256-[a-f0-9]{64}$/;
 const SIGNATURE_PATTERN = /^[A-Za-z0-9_-]{32,512}$/;
 const HOST_NAME_PATTERN = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/i;
 const FIELD_ROOT_PATTERN = /[.[]/;
 const HOST_PROTOCOLS: ReadonlySet<string> = new Set(["http:", "https:"]);
 const PROVIDER_KINDS: ReadonlySet<string> = new Set(PLUGIN_PROVIDER_KINDS);
-const PHASES: readonly string[] = ["before", "around", "after"];
-const QUOTA_MAX: Readonly<Record<string, number>> = {
-	storageBytes: 1024 * 1024 * 1024,
-	httpRequestsPerMinute: 10_000,
-	cpuMsPerCall: 300_000,
-	memoryBytes: 512 * 1024 * 1024,
-};
 
 const KNOWN_FIELDS: ReadonlySet<string> = new Set([
 	"id",
@@ -86,8 +82,8 @@ export function checkManifest(doc: JsonDocument, add: AddDiagnostic): ManifestSn
 	const entry = requiredString(m.entry, "entry", ctx);
 	const capabilities = checkCapabilities(m.capabilities, ctx);
 
-	if (id !== undefined && !ID_PATTERN.test(id))
-		add("plugin.json", ctx.line("id"), "error", "MANIFEST_ID_INVALID", `manifest id '${id}' must match ${ID_PATTERN.source}`);
+	if (id !== undefined && !PLUGIN_ID_PATTERN.test(id))
+		add("plugin.json", ctx.line("id"), "error", "MANIFEST_ID_INVALID", `manifest id '${id}' must match ${PLUGIN_ID_PATTERN.source}`);
 	if (version !== undefined && !isSemver(version))
 		add(
 			"plugin.json",
@@ -310,10 +306,10 @@ function checkOperationContributions(value: unknown, ctx: Context): void {
 	const seen = new Set<string>();
 	contributionEntry(value, "contributes.operations", ctx, (entry, field) => {
 		const id = entry.id;
-		if (!nonEmptyString(id) || id.length > 128 || !OPERATION_ID_PATTERN.test(id))
+		if (!nonEmptyString(id) || id.length > 128 || !PLUGIN_OPERATION_ID_PATTERN.test(id))
 			addContributionError(`${field}.id is not a valid operation id`, field, ctx);
-		if (typeof entry.phase !== "string" || !PHASES.includes(entry.phase))
-			addContributionError(`${field}.phase must be one of ${PHASES.join(", ")}`, `${field}.phase`, ctx);
+		if (typeof entry.phase !== "string" || !PLUGIN_OPERATION_PHASE_SET.has(entry.phase))
+			addContributionError(`${field}.phase must be one of ${PLUGIN_OPERATION_PHASE_LIST.join(", ")}`, `${field}.phase`, ctx);
 		if (entry.priority !== undefined && !(typeof entry.priority === "number" && Number.isInteger(entry.priority)))
 			addContributionError(`${field}.priority must be an integer`, `${field}.priority`, ctx);
 		const key = `${display(id)}:${display(entry.phase)}`;
@@ -340,7 +336,7 @@ function checkProviders(value: unknown, ctx: Context): void {
 	if (value === undefined) return;
 	const seen = new Set<string>();
 	contributionEntry(value, "contributes.providers", ctx, (entry, field) => {
-		if (!(nonEmptyString(entry.id) && OPERATION_ID_PATTERN.test(entry.id)))
+		if (!(nonEmptyString(entry.id) && PLUGIN_OPERATION_ID_PATTERN.test(entry.id)))
 			addContributionError(`${field}.id is not a valid provider id`, field, ctx);
 		if (typeof entry.kind !== "string" || !PROVIDER_KINDS.has(entry.kind))
 			addContributionError(`${field}.kind must be one of ${[...PROVIDER_KINDS].join(", ")}`, `${field}.kind`, ctx);
@@ -401,7 +397,7 @@ function checkDependencyList(value: unknown, ctx: Context): Set<string> {
 			continue;
 		}
 		const id = entry.id;
-		if (!(nonEmptyString(id) && ID_PATTERN.test(id)))
+		if (!(nonEmptyString(id) && PLUGIN_ID_PATTERN.test(id)))
 			ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${field}.id must be a valid plugin id`);
 		if (!nonEmptyString(entry.version))
 			ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${field}.version must be a non-empty string`);
@@ -428,7 +424,7 @@ function checkConflicts(value: unknown, ids: ReadonlySet<string>, ctx: Context):
 	for (let index = 0; index < conflicts.length; index += 1) {
 		const id = conflicts[index];
 		const field = `conflictsWith[${index}]`;
-		if (!ID_PATTERN.test(id))
+		if (!PLUGIN_ID_PATTERN.test(id))
 			ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_INVALID", `manifest ${field} '${id}' must be a valid plugin id`);
 		if (seen.has(id)) ctx.add("plugin.json", line, "error", "MANIFEST_DEPENDENCY_DUPLICATE", `manifest repeats conflict '${id}'`);
 		if (ids.has(id))
@@ -490,7 +486,7 @@ function checkQuotas(value: unknown, ctx: Context): void {
 		ctx.add("plugin.json", ctx.line("quotas"), "error", "MANIFEST_QUOTAS_INVALID", "manifest quotas must be an object");
 		return;
 	}
-	for (const [name, max] of Object.entries(QUOTA_MAX)) {
+	for (const [name, max] of Object.entries(PLUGIN_QUOTA_MAX)) {
 		const quota = value[name];
 		if (quota === undefined) continue;
 		if (typeof quota !== "number" || !Number.isFinite(quota) || quota <= 0 || quota > max)

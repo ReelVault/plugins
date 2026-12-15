@@ -169,7 +169,11 @@ describe("Plugin Probe", () => {
 		await notify.handler(request({ message: "probe message" }));
 
 		const probeJobName = host.registeredJobs.find((candidate) => candidate.title === "Plugin Probe job")?.name;
-		expect(host.enqueuedJobs).toEqual([{ name: probeJobName, data: { message: "hi" }, options: { dedupeKey: probeJobName } }]);
+		// The host generates a server-owned operationId per enqueue (random, so only its presence/shape is assertable).
+		expect(host.enqueuedJobs).toEqual([
+			{ name: probeJobName, data: { message: "hi" }, options: { dedupeKey: probeJobName, operationId: expect.any(String) } },
+		]);
+		expect(host.enqueuedJobs[0]?.options.operationId?.length).toBeGreaterThan(0);
 		expect(host.createdNotifications).toEqual([
 			{
 				userId: "user-1",

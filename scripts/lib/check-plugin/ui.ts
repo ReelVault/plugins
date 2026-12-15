@@ -1,5 +1,12 @@
 /** UI manifest checks, including surface references and common declarative schema shapes. */
-import { PLUGIN_DIALOG_SIZES, PLUGIN_SLOT_NAMES, PLUGIN_TAB_HOST_NAMES } from "@reelvault/sdk/plugin";
+import {
+	PLUGIN_DIALOG_SIZES,
+	PLUGIN_SLOT_NAMES,
+	PLUGIN_TAB_HOST_NAMES,
+	PLUGIN_UI_CUSTOM_ELEMENT_PATTERN,
+	PLUGIN_UI_ID_PATTERN,
+	PLUGIN_UI_PAGE_PATH_PATTERN,
+} from "@reelvault/sdk/plugin";
 import {
 	type AddDiagnostic,
 	display,
@@ -15,9 +22,6 @@ import {
 import type { ManifestSnapshot } from "./manifest";
 import { checkSchema } from "./schema";
 
-const UI_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
-const PAGE_PATH_PATTERN = /^[A-Za-z0-9._-]+$/;
-const CUSTOM_ELEMENT_PATTERN = /^[a-z][a-z0-9._]*-[a-z0-9._-]*$/;
 const DIALOG_SIZES: ReadonlySet<string> = new Set<string>(PLUGIN_DIALOG_SIZES);
 const SLOT_NAMES: ReadonlySet<string> = new Set<string>(PLUGIN_SLOT_NAMES);
 const TAB_HOSTS: ReadonlySet<string> = new Set<string>(PLUGIN_TAB_HOST_NAMES);
@@ -124,7 +128,7 @@ function checkSurfaces(value: unknown, kind: "pages" | "dialogs", ctx: Context, 
 			continue;
 		}
 		const id = entry.id;
-		if (!(nonEmptyString(id) && UI_ID_PATTERN.test(id))) {
+		if (!(nonEmptyString(id) && PLUGIN_UI_ID_PATTERN.test(id))) {
 			ctx.add(
 				"ui.json",
 				ctx.line(kind),
@@ -139,7 +143,7 @@ function checkSurfaces(value: unknown, kind: "pages" | "dialogs", ctx: Context, 
 		}
 
 		if (kind === "pages") {
-			if (!(nonEmptyString(entry.path) && PAGE_PATH_PATTERN.test(entry.path)))
+			if (!(nonEmptyString(entry.path) && PLUGIN_UI_PAGE_PATH_PATTERN.test(entry.path)))
 				ctx.add("ui.json", ctx.line(kind), "error", "UI_PAGE_PATH_INVALID", `ui.json ${field}.path must be a single URL path segment`);
 			localized(entry.name, `${field}.name`, ctx);
 			if (entry.nav !== undefined && entry.nav !== false && !NAV_MODES.has(display(entry.nav)))
@@ -188,7 +192,7 @@ function checkSurfaceDefinition(surface: Record<string, unknown>, field: string,
 }
 
 function checkTag(value: unknown, field: string, ctx: Context): void {
-	if (typeof value !== "string" || !CUSTOM_ELEMENT_PATTERN.test(value))
+	if (typeof value !== "string" || !PLUGIN_UI_CUSTOM_ELEMENT_PATTERN.test(value))
 		ctx.add(
 			"ui.json",
 			ctx.line(field.split("[")[0] ?? field),
@@ -235,7 +239,7 @@ function checkTabs(value: unknown, pageIds: ReadonlySet<string>, ctx: Context): 
 				ctx.add("ui.json", ctx.line("tabs"), "error", "UI_ENTRY_INVALID", `ui.json ${itemField} must be an object`);
 				continue;
 			}
-			if (!(nonEmptyString(tab.id) && UI_ID_PATTERN.test(tab.id)))
+			if (!(nonEmptyString(tab.id) && PLUGIN_UI_ID_PATTERN.test(tab.id)))
 				ctx.add("ui.json", ctx.line("tabs"), "error", "UI_ID_INVALID", `ui.json ${itemField}.id is not a valid id`);
 			if (tab.host !== host)
 				ctx.add("ui.json", ctx.line("tabs"), "error", "UI_TAB_HOST_MISMATCH", `ui.json ${itemField}.host must match its group '${host}'`);
@@ -284,7 +288,7 @@ function checkSlotEntry(
 		return;
 	}
 	if (value.id !== undefined) {
-		if (!(nonEmptyString(value.id) && UI_ID_PATTERN.test(value.id)))
+		if (!(nonEmptyString(value.id) && PLUGIN_UI_ID_PATTERN.test(value.id)))
 			ctx.add("ui.json", line, "error", "UI_ID_INVALID", `ui.json ${field}.id is not a valid id`);
 		else if (ids.has(value.id))
 			ctx.add("ui.json", line, "error", "UI_DUPLICATE_ID", `ui.json ${field} declares id '${value.id}' twice in slot '${slot}'`);
