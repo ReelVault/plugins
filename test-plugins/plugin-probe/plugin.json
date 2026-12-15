@@ -18,6 +18,8 @@
 		"accessPolicy",
 		"authProvider",
 		"playbackAuthorize",
-		"searchHooks"
+		"searchHooks",
+		"realtimeRooms",
+		"httpPublicRoute"
 	]
 }

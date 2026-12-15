@@ -1,14 +1,39 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { PluginHttpRequest, PluginHttpRoute, ReelVaultPlugin } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
-import plugin, { nextProbeState } from "./index";
+import plugin, { nextProbeState, PROBE_ROOM_ID, PROBE_WEBHOOK_SECRET } from "./index";
 
 type ProbeHost = ReturnType<typeof createPluginTestHost>;
 
 const TEST_USER = { id: "user-1", role: "user", profileId: "profile-1" } as const;
 
 function request(body: unknown): PluginHttpRequest {
-	return { params: {}, query: {}, body, user: TEST_USER };
+	return { params: {}, query: {}, headers: {}, body, isPublic: false, user: TEST_USER };
+}
+
+async function signWebhook(body: string): Promise<string> {
+	const key = await crypto.subtle.importKey(
+		"raw",
+		new TextEncoder().encode(PROBE_WEBHOOK_SECRET),
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign"],
+	);
+	const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)));
+
+	return [...signature].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function webhookRequest(body: string, headers: Readonly<Record<string, string>>): PluginHttpRequest {
+	return {
+		params: {},
+		query: {},
+		headers,
+		body,
+		rawBody: new TextEncoder().encode(body),
+		isPublic: true,
+		user: { id: "", role: "public" },
+	};
 }
 
 function findRoute(host: ProbeHost, method: string, path: string): PluginHttpRoute {
@@ -55,6 +80,10 @@ describe("Plugin Probe", () => {
 			"POST /notify",
 			"POST /markers",
 			"POST /realtime",
+			"POST /room",
+			"GET /room",
+			"POST /room/leave",
+			"POST /webhook",
 			"POST /job",
 		]);
 	});
@@ -184,5 +213,54 @@ describe("Plugin Probe", () => {
 				data: { source: "plugin-probe" },
 			},
 		]);
+	});
+
+	test("room routes join, report presence, fan out and leave", async () => {
+		const host = await setupProbe();
+		host.setRoomMemberOnline("user-1", true);
+		const join = findRoute(host, "POST", "/room");
+		const list = findRoute(host, "GET", "/room");
+		const leave = findRoute(host, "POST", "/room/leave");
+
+		const joined = await join.handler(request({ message: "hi" }));
+		expect(joined.body).toMatchObject({
+			roomId: PROBE_ROOM_ID,
+			members: [{ userId: "user-1", profileId: "profile-1", online: true, joinedAt: expect.any(String) }],
+		});
+		expect(host.realtimeRoomSends).toEqual([
+			{
+				type: "plugin:test-plugin:room",
+				payload: { roomId: PROBE_ROOM_ID, type: "presence.ping", data: { userId: "user-1", message: "hi" } },
+				targets: ["user-1"],
+			},
+		]);
+
+		const listed = await list.handler(request(undefined));
+		expect(listed.body).toMatchObject({ rooms: [PROBE_ROOM_ID] });
+		expect(await leave.handler(request(undefined))).toMatchObject({ body: { roomId: PROBE_ROOM_ID, members: [] } });
+
+		const status = await findRoute(host, "GET", "/status").handler(request(undefined));
+		expect(status.body).toMatchObject({ rooms: [PROBE_ROOM_ID], webhook: true });
+	});
+
+	test("webhook route accepts a signed delivery and rejects tampered and replayed ones", async () => {
+		const host = await setupProbe();
+		const webhook = findRoute(host, "POST", "/webhook");
+		const body = '{"event":"probe.ping"}';
+		const timestamp = Math.floor(Date.now() / 1000);
+		const headers = { "x-webhook-timestamp": String(timestamp), "x-webhook-signature": `sha256=${await signWebhook(body)}` };
+
+		expect(await webhook.handler(webhookRequest(body, headers))).toMatchObject({
+			status: 200,
+			body: { verified: true, timestamp },
+		});
+		expect(await webhook.handler(webhookRequest(body, headers))).toMatchObject({
+			status: 401,
+			body: { code: "unauthorized", params: { reason: "replay_detected" } },
+		});
+		expect(await webhook.handler(webhookRequest(`${body} `, headers))).toMatchObject({
+			status: 401,
+			body: { code: "unauthorized", params: { reason: "signature_mismatch" } },
+		});
 	});
 });

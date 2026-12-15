@@ -28,9 +28,10 @@ A symlink is convenient during development, but remember that the host reads
 
 ## HTTP endpoints
 
-All routes are mounted under `/v1/ext/org.reelvault.test.plugin-probe/`,
-declare `access: "user"` explicitly (the host refuses routes without a
-declared level), and require an authenticated user.
+All routes are mounted under `/v1/ext/org.reelvault.test.plugin-probe/`
+and declare an access level explicitly (the host refuses routes without
+one). They require an authenticated user, except `POST /webhook`, which is
+`access: "public"` and instead requires a valid HMAC signature.
 
 | Method | Path | Description |
 |---|---|---|
@@ -41,6 +42,10 @@ declared level), and require an authenticated user.
 | `POST` | `/notify` | Creates an in-app notification for the calling user; optional `message`. |
 | `POST` | `/markers` | Writes one safe `chapter` marker for `mediaFileId`; optional `startSeconds`/`endSeconds` (defaults 5/10). |
 | `POST` | `/realtime` | Sends a `plugin-probe.ping` event to the calling user and profile; optional `broadcast: true`. |
+| `POST` | `/room` | Joins the fixed `plugin-probe.room` room (capability `realtimeRooms`), sends a `presence.ping` room message and returns the presence snapshot; optional `message`. |
+| `GET` | `/room` | Lists open probe rooms and the current presence snapshot without joining. |
+| `POST` | `/room/leave` | Removes the calling user from the probe room and returns the remaining snapshot. |
+| `POST` | `/webhook` | Public inbound webhook (capability `httpPublicRoute`): verifies `x-webhook-timestamp`/`x-webhook-signature` (`sha256=` HMAC-SHA256 over the raw body, fixture secret exported as `PROBE_WEBHOOK_SECRET`) via `createWebhookVerifier`; `401` with the verifier code as `reason` on failure/replay. |
 | `POST` | `/job` | Enqueues the probe job; optional `message`. |
 
 A scheduled tick job is registered at setup via `host.jobs.register` with a
@@ -75,6 +80,12 @@ The `verbose` and `label` settings are in the plugin's admin configuration.
   untouched.
 - Operations: pass-through before/around/after hooks for `search.query`
   (requires the `searchHooks` capability).
+- Room/presence: the `plugin-probe.room` room is opened on first join via
+  `host.realtime.rooms` (requires the `realtimeRooms` capability); joins,
+  presence snapshots, room sends and leaves are logged.
+- Inbound webhook: `POST /webhook` verifies each delivery with the SDK
+  `createWebhookVerifier` helper over the raw request bytes (requires the
+  `httpPublicRoute` capability); only the verifier code/timestamp is logged.
 
 ## Intentionally not touched
 
@@ -84,8 +95,7 @@ writes, external authentication and any real network or filesystem writes.
 
 `host.operations` before/around/after hooks for `search.query` are registered
 (capability `searchHooks`) as pass-through observers: they log and abstain, so a
-search on a dev server is never altered by the probe. A room/presence probe and
-an inbound webhook probe remain `TODO(probe)` work in `index.ts`.
+search on a dev server is never altered by the probe.
 
 Similarly, current host UIs only render `dashboard-section` slot entries as
 custom elements; a declarative schema card cannot be placed in that slot yet.

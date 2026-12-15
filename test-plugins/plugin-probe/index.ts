@@ -1,4 +1,5 @@
 import {
+	createWebhookVerifier,
 	definePlugin,
 	fail,
 	type MetadataProvider,
@@ -54,6 +55,9 @@ const ACCESS_POLICY_ID = "plugin-probe.access";
 const AUTH_PROVIDER_ID = "plugin-probe.auth";
 const PROBE_TITLE = "Plugin Probe Title";
 const PROBE_EVENT = "plugin-probe.ping";
+export const PROBE_ROOM_ID = "plugin-probe.room";
+/** Fixture-only HMAC secret for the inbound webhook probe; never a real credential. */
+export const PROBE_WEBHOOK_SECRET = "plugin-probe-fixture-secret";
 
 const StoredState = t.Object({
 	count: t.Number(),
@@ -77,6 +81,8 @@ interface ProbeRegistrations {
 	notificationChannels: string[];
 	authProviders: string[];
 	operations: string[];
+	rooms: string[];
+	webhook: boolean;
 	playback: boolean;
 	mediaWrite: boolean;
 	metadataWrite: boolean;
@@ -92,6 +98,8 @@ const registrations: ProbeRegistrations = {
 	notificationChannels: [],
 	authProviders: [],
 	operations: [],
+	rooms: [],
+	webhook: false,
 	playback: false,
 	mediaWrite: false,
 	metadataWrite: false,
@@ -109,6 +117,8 @@ function resetRegistrations(): void {
 	registrations.notificationChannels = [];
 	registrations.authProviders = [];
 	registrations.operations = [];
+	registrations.rooms = [];
+	registrations.webhook = false;
 	registrations.playback = false;
 	registrations.mediaWrite = false;
 	registrations.metadataWrite = false;
@@ -139,6 +149,8 @@ function summary(): Record<string, unknown> {
 		notificationChannels: [...registrations.notificationChannels],
 		authProviders: [...registrations.authProviders],
 		operations: [...registrations.operations],
+		rooms: [...registrations.rooms],
+		webhook: registrations.webhook,
 		optional: {
 			playback: registrations.playback,
 			mediaWrite: registrations.mediaWrite,
@@ -341,6 +353,82 @@ export default definePlugin(config, {
 			}),
 		);
 
+		const probeRoom = () =>
+			host.realtime.rooms.get(PROBE_ROOM_ID) ?? host.realtime.rooms.open(PROBE_ROOM_ID, { maxMembers: 8, metadata: { probe: true } });
+
+		await addRoute(
+			route({
+				method: "POST",
+				path: "/room",
+				access: "user",
+				body: t.Object({ message: t.Optional(t.String()) }),
+				handler: ({ body, user }) => {
+					const room = probeRoom();
+					if (!registrations.rooms.includes(room.id)) registrations.rooms.push(room.id);
+					room.addMember({ userId: user.id, ...(user.profileId ? { profileId: user.profileId } : {}) });
+					const message = body.message ?? "probe presence";
+					room.send("presence.ping", { userId: user.id, message });
+					log("debug", "POST /room", { userId: user.id, roomId: room.id });
+
+					return ok({ roomId: room.id, members: room.members() });
+				},
+			}),
+		);
+
+		await addRoute(
+			route({
+				method: "GET",
+				path: "/room",
+				access: "user",
+				handler: () => {
+					const room = host.realtime.rooms.get(PROBE_ROOM_ID);
+					return ok({ rooms: host.realtime.rooms.list().map((entry) => entry.id), members: room?.members() ?? [] });
+				},
+			}),
+		);
+
+		await addRoute(
+			route({
+				method: "POST",
+				path: "/room/leave",
+				access: "user",
+				handler: ({ user }) => {
+					const room = host.realtime.rooms.get(PROBE_ROOM_ID);
+					room?.removeMember(user.id);
+					log("debug", "POST /room/leave", { userId: user.id, roomId: PROBE_ROOM_ID });
+
+					return ok({ roomId: PROBE_ROOM_ID, members: room?.members() ?? [] });
+				},
+			}),
+		);
+
+		const webhookVerifier = createWebhookVerifier({ secret: PROBE_WEBHOOK_SECRET });
+		registrations.webhook = true;
+		await addRoute(
+			route({
+				method: "POST",
+				path: "/webhook",
+				access: "public",
+				handler: async ({ headers, rawBody, body }) => {
+					let raw = rawBody;
+					if (!raw) {
+						let text = "";
+						if (typeof body === "string") text = body;
+						else if (body !== undefined) text = JSON.stringify(body);
+						raw = new TextEncoder().encode(text);
+					}
+					const result = await webhookVerifier.verify({ headers, body: raw });
+					if (!result.ok) {
+						log("warn", "POST /webhook rejected", { code: result.code });
+						return fail(401, "unauthorized", { reason: result.code });
+					}
+					log("info", "POST /webhook verified", { timestamp: result.timestamp });
+
+					return ok({ verified: true, timestamp: result.timestamp });
+				},
+			}),
+		);
+
 		const probeJob = await host.jobs.register<ProbeJobData>({
 			title: "Plugin Probe job",
 			description: "Logs a harmless probe payload when enqueued by POST /job.",
@@ -471,8 +559,6 @@ export default definePlugin(config, {
 		});
 		registrations.operations.push("after search.query");
 
-		// TODO(probe): add a room/presence probe (`host.realtime.rooms` is supplied by the
-		// production factory) and an inbound webhook probe once that API merges.
 		log("info", "setup completed", summary());
 	},
 
