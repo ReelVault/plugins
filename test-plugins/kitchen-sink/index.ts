@@ -14,6 +14,7 @@ import {
 	type PluginHost,
 	type PluginHttpRoute,
 	type PluginJobContext,
+	type PluginJobRegistration,
 	type PluginNotificationChannel,
 	type ProviderMetadataResult,
 	type ProviderSearchResult,
@@ -61,8 +62,6 @@ const IDS = {
 	auth: "kitchensink.auth",
 	channel: "kitchensink.channel",
 	access: "kitchensink.access",
-	job: "kitchensink.probe-job",
-	task: "kitchensink.probe-task",
 	service: "org.reelvault.test.kitchen-sink.probe",
 	search: "kitchensink.search",
 } as const;
@@ -104,7 +103,6 @@ interface Registrations {
 	policies: string[];
 	authProviders: string[];
 	jobs: string[];
-	tasks: string[];
 	operations: string[];
 	playback: boolean;
 }
@@ -118,7 +116,6 @@ const registrations: Registrations = {
 	policies: [],
 	authProviders: [],
 	jobs: [],
-	tasks: [],
 	operations: [],
 	playback: false,
 };
@@ -137,7 +134,6 @@ function resetRegistrations(): void {
 	registrations.policies = [];
 	registrations.authProviders = [];
 	registrations.jobs = [];
-	registrations.tasks = [];
 	registrations.operations = [];
 	registrations.playback = false;
 }
@@ -166,7 +162,6 @@ function summary(): Record<string, unknown> {
 		policies: [...registrations.policies],
 		authProviders: [...registrations.authProviders],
 		jobs: [...registrations.jobs],
-		tasks: [...registrations.tasks],
 		operations: [...registrations.operations],
 		playback: registrations.playback,
 		service: IDS.service,
@@ -300,6 +295,30 @@ export default definePlugin(config, {
 		const probeService = host.services.get<ProbeService>("org.reelvault.test.kitchen-sink.probe", "^1.0.0");
 		log("info", "Plugin service probe resolved", { id: IDS.service, ping: probeService?.ping() ?? null });
 
+		const probeJob: PluginJobRegistration<ProbeJobData> = await host.jobs.register<ProbeJobData>({
+			title: "Kitchen Sink probe job",
+			description: "Logs a harmless message when enqueued by POST /job.",
+			options: { attempts: 1, removeOnComplete: true },
+			handler: (job: PluginJobContext<ProbeJobData>) => {
+				log("info", "Probe job executed", { taskId: job.taskId, message: job.data.message });
+
+				return { handled: true, message: job.data.message };
+			},
+		});
+		registrations.jobs.push(probeJob.id);
+
+		const scheduledJob = await host.jobs.register({
+			title: "Kitchen Sink scheduled tick",
+			description: "A harmless Kitchen Sink tick registered with a one-hour interval trigger.",
+			triggers: [{ type: "interval", intervalMinutes: 60 }],
+			handler: (job: PluginJobContext) => {
+				log("info", "Scheduled probe tick", { taskId: job.taskId });
+
+				return "kitchensink.task tick";
+			},
+		});
+		registrations.jobs.push(scheduledJob.id);
+
 		webhookVerifier =
 			typeof host.config.webhookSecret === "string" && host.config.webhookSecret.length > 0
 				? createWebhookVerifier({ secret: host.config.webhookSecret })
@@ -318,7 +337,7 @@ export default definePlugin(config, {
 
 			log("info", "Enqueued probe job from media.file.ready", { mediaFileId: payload.mediaFileId });
 			try {
-				await host.jobs.enqueue(IDS.job, { message: `ready:${payload.mediaFileId}` }, { dedupeKey: `${IDS.job}:ready` });
+				await probeJob.enqueue({ message: `ready:${payload.mediaFileId}` }, { dedupeKey: `${probeJob.name}:ready` });
 			} catch (error: unknown) {
 				log("warn", "media.file.ready enqueue failed", { error: String(error) });
 			}
@@ -376,7 +395,7 @@ export default definePlugin(config, {
 				handler: async ({ rawBody, headers }) => {
 					const bytes = rawBody === undefined ? new Uint8Array() : new Uint8Array(rawBody);
 					if (webhookVerifier) {
-						const verification = await webhookVerifier.verify({ headers: headers ?? {}, body: bytes });
+						const verification = await webhookVerifier.verify({ headers, body: bytes });
 						if (!verification.ok) return fail(401, "kitchensink.signature_invalid", { code: verification.code });
 					}
 					const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
@@ -540,19 +559,6 @@ export default definePlugin(config, {
 			}),
 		);
 
-		await host.jobs.register<ProbeJobData>({
-			name: IDS.job,
-			title: "Kitchen Sink probe job",
-			description: "Logs a harmless message when enqueued by POST /job.",
-			options: { attempts: 1, removeOnComplete: true },
-			handler: (job: PluginJobContext<ProbeJobData>) => {
-				log("info", "Probe job executed", { taskId: job.taskId, message: job.data.message });
-
-				return { handled: true, message: job.data.message };
-			},
-		});
-		registrations.jobs.push(IDS.job);
-
 		await addRoute(
 			route({
 				method: "POST",
@@ -560,25 +566,12 @@ export default definePlugin(config, {
 				access: "user",
 				body: t.Object({ message: t.Optional(t.String()) }),
 				handler: async ({ body }) => {
-					const handle = await host.jobs.enqueue(IDS.job, { message: body.message ?? "probe" }, { dedupeKey: IDS.job });
+					const handle = await probeJob.enqueue({ message: body.message ?? "probe" }, { dedupeKey: probeJob.name });
 
 					return ok({ id: handle.id, name: handle.name });
 				},
 			}),
 		);
-
-		await host.tasks.register({
-			id: IDS.task,
-			name: IDS.task,
-			description: "A harmless Kitchen Sink tick registered with a one-hour interval trigger.",
-			defaultTriggers: [{ id: `${IDS.task}.interval`, type: "interval", intervalMinutes: 60 }],
-			run: () => {
-				log("info", "Scheduled probe task tick", { taskId: IDS.task });
-
-				return Promise.resolve("kitchensink.task tick");
-			},
-		});
-		registrations.tasks.push(IDS.task);
 
 		const openRoom = (roomId: string) => host.realtime.rooms.open(roomId, { maxMembers: 4, metadata: { source: "kitchen-sink" } });
 		const roomMembers = (roomId: string) =>

@@ -38,7 +38,6 @@
 		}
 	],
 	"contributes": {
-		"jobs": ["analyze-intro", "backfill-intros", "cleanup-intros"],
 		"events": ["media.file.ready", "media.file.technical-data-updated"],
 		"routes": [{ "method": "GET", "path": "/status", "access": "admin" }, { "method": "POST", "path": "/analyze", "access": "user" }],
 		"ui": "./ui.json"

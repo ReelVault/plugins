@@ -40,7 +40,7 @@
 		{ "name": "httpRoute", "reason": "Registers authenticated probe routes for exercising the plugin HTTP bridge." },
 		{ "name": "httpPublicRoute", "reason": "Registers POST /raw so an unsigned webhook-style body can be verified without a session." },
 		{ "name": "storage", "reason": "Stores a small fixture counter and a single short blob in the plugin's own namespaced KV store." },
-		{ "name": "jobs", "reason": "Registers and enqueues a harmless probe job and a scheduled probe task." },
+		{ "name": "jobs", "reason": "Registers and enqueues a harmless probe job and a scheduled probe job." },
 		{ "name": "eventHandler", "reason": "Logs every plugin event and registers the three abstaining core hooks." },
 		{ "name": "notification", "reason": "Creates one in-app notification for the route caller to prove attribution." },
 		{ "name": "notificationChannel", "reason": "Registers a channel that only logs the deliveries the test host sends it." },
@@ -92,7 +92,6 @@
 			{ "method": "GET", "path": "/pre-roll", "access": "user" },
 			{ "method": "GET", "path": "/admin", "access": "admin" }
 		],
-		"jobs": ["kitchensink.probe-job", "kitchensink.probe-task"],
 		"events": [
 			"plugin.enabled",
 			"plugin.disabled",

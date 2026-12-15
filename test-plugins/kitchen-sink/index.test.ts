@@ -29,11 +29,13 @@ interface SetupOptions {
 async function setupKitchenSink(options: SetupOptions = {}): Promise<PluginTestHost> {
 	const testHost = createPluginTestHost({
 		declaredCapabilities: options.capabilities ?? DECLARED_CAPABILITIES,
-		verbose: true,
-		label: "kitchen-sink-label",
-		webhookSecret: "",
-		enqueueOnReady: false,
-		...options.config,
+		config: {
+			verbose: true,
+			label: "kitchen-sink-label",
+			webhookSecret: "",
+			enqueueOnReady: false,
+			...options.config,
+		},
 	});
 	await configuredPlugin.setup(testHost);
 
@@ -58,7 +60,7 @@ describe("Kitchen Sink", () => {
 		expect(manifest.permissions.every((permission) => permission.reason.length > 0)).toBe(true);
 	});
 
-	test("registers the documented routes, fixtures, job, task and operations", async () => {
+	test("registers the documented routes, fixtures, jobs and operations", async () => {
 		const testHost = await setupKitchenSink();
 
 		expect(testHost.registeredRoutes.map((registered) => `${registered.method} ${registered.path}`)).toEqual([
@@ -94,8 +96,13 @@ describe("Kitchen Sink", () => {
 		expect(testHost.registeredChannels.map((channel) => channel.id)).toEqual(["kitchensink.channel"]);
 		expect(testHost.registeredAccessPolicies.map((policy) => policy.id)).toEqual(["kitchensink.access"]);
 		expect(testHost.registeredAuthProviders.map((provider) => provider.id)).toEqual(["kitchensink.auth"]);
-		expect(testHost.registeredJobs.map((job) => job.name)).toEqual(["kitchensink.probe-job"]);
-		expect(testHost.registeredTasks.map((task) => task.id)).toEqual(["kitchensink.probe-task"]);
+		expect(testHost.registeredJobs.map((job) => job.title)).toEqual(["Kitchen Sink probe job", "Kitchen Sink scheduled tick"]);
+		expect(testHost.registeredJobs.every((job) => job.name !== undefined && job.name.length > 0)).toBe(true);
+		expect(testHost.registeredTasks).toEqual([]);
+		const scheduledJob = testHost.registeredJobs.find((job) => job.title === "Kitchen Sink scheduled tick");
+		expect(scheduledJob?.triggers).toHaveLength(1);
+		expect(scheduledJob?.triggers?.[0]).toMatchObject({ type: "interval", intervalMinutes: 60 });
+		expect(scheduledJob?.triggers?.[0]?.id).toBeTruthy();
 		expect(testHost.registeredOperations).toEqual([
 			{ id: "search.query", phase: "before" },
 			{ id: "search.query", phase: "after" },
@@ -105,7 +112,7 @@ describe("Kitchen Sink", () => {
 	test("status summarizes the fixture and resolves the provided plugin service", async () => {
 		const testHost = await setupKitchenSink();
 
-		const status = await testHost.callRoute("GET", "/status");
+		const status = await testHost.callRoute("GET", "/status", { user: TEST_USER });
 		expect(status.status).toBe(200);
 		expect(status.body).toMatchObject({
 			label: "kitchen-sink-label",
@@ -130,9 +137,9 @@ describe("Kitchen Sink", () => {
 	test("echo validates its JSON body and returns it unchanged", async () => {
 		const testHost = await setupKitchenSink();
 
-		const echoed = await testHost.callRoute("POST", "/echo", { body: { message: "hi", tags: ["a", "b"] } });
+		const echoed = await testHost.callRoute("POST", "/echo", { user: TEST_USER, body: { message: "hi", tags: ["a", "b"] } });
 		expect(echoed.body).toEqual({ message: "hi", tags: ["a", "b"] });
-		await expect(testHost.callRoute("POST", "/echo", { body: { tags: [] } })).rejects.toMatchObject({
+		await expect(testHost.callRoute("POST", "/echo", { user: TEST_USER, body: { tags: [] } })).rejects.toMatchObject({
 			code: "plugin.route_request_invalid",
 			params: { part: "body" },
 		});
@@ -169,7 +176,7 @@ describe("Kitchen Sink", () => {
 	test("sse route emits three JSON data frames and closes", async () => {
 		const testHost = await setupKitchenSink();
 
-		const response = await testHost.callRoute("GET", "/sse");
+		const response = await testHost.callRoute("GET", "/sse", { user: TEST_USER });
 		expect(response.status).toBe(200);
 		expect(response.headers["content-type"]).toBe("text/event-stream");
 		expect(await readRouteStream(response)).toBe(
@@ -180,25 +187,26 @@ describe("Kitchen Sink", () => {
 	test("storage routes round-trip an atomic counter", async () => {
 		const testHost = await setupKitchenSink();
 
-		const initial = await testHost.callRoute("GET", "/storage");
+		const initial = await testHost.callRoute("GET", "/storage", { user: TEST_USER });
 		expect(initial.body).toEqual({ count: 0, label: "", updatedAt: "" });
 
 		const written = await testHost.callRoute("POST", "/storage", {
+			user: TEST_USER,
 			body: { label: "stored", updatedAt: "2026-01-01T00:00:00.000Z" },
 		});
 		expect(written.body).toEqual({ count: 1, label: "stored", updatedAt: "2026-01-01T00:00:00.000Z" });
 
-		const readBack = await testHost.callRoute("GET", "/storage");
+		const readBack = await testHost.callRoute("GET", "/storage", { user: TEST_USER });
 		expect(readBack.body).toEqual({ count: 1, label: "stored", updatedAt: "2026-01-01T00:00:00.000Z" });
 	});
 
 	test("blob routes round-trip small text content", async () => {
 		const testHost = await setupKitchenSink();
 
-		const written = await testHost.callRoute("POST", "/blob", { body: { text: "hello blob" } });
+		const written = await testHost.callRoute("POST", "/blob", { user: TEST_USER, body: { text: "hello blob" } });
 		expect(written.body).toEqual({ key: "kitchensink.blob", contentType: "text/plain", size: 10 });
 
-		const readBack = await testHost.callRoute("GET", "/blob");
+		const readBack = await testHost.callRoute("GET", "/blob", { user: TEST_USER });
 		expect(readBack.body).toEqual({ text: "hello blob", contentType: "text/plain", size: 10 });
 	});
 
@@ -206,13 +214,14 @@ describe("Kitchen Sink", () => {
 		const testHost = await setupKitchenSink();
 		testHost.setMediaFile(MEDIA_FILE);
 
-		const written = await testHost.callRoute("POST", "/markers", { body: { mediaFileId: "mf-1" } });
+		const written = await testHost.callRoute("POST", "/markers", { user: TEST_USER, body: { mediaFileId: "mf-1" } });
 		expect(written.body).toMatchObject({
 			mediaFileId: "mf-1",
 			markers: [{ type: "chapter", startSeconds: 5, endSeconds: 10, label: "Kitchen Sink", source: "plugin" }],
 		});
 
 		const rejected = await testHost.callRoute("POST", "/markers", {
+			user: TEST_USER,
 			body: { mediaFileId: "mf-1", startSeconds: 10, endSeconds: 5 },
 		});
 		expect(rejected.status).toBe(400);
@@ -253,36 +262,38 @@ describe("Kitchen Sink", () => {
 		const testHost = await setupKitchenSink();
 		testHost.setMediaFile(MEDIA_FILE);
 
-		const written = await testHost.callRoute("POST", "/artifact", { body: { mediaFileId: "mf-1" } });
+		const written = await testHost.callRoute("POST", "/artifact", { user: TEST_USER, body: { mediaFileId: "mf-1" } });
 		expect(written.body).toMatchObject({
 			artifact: { mediaFileId: "mf-1", pluginId: "test-plugin", kind: "preview", contentType: "application/json" },
 		});
 
-		const listed = await testHost.callRoute("GET", "/artifacts", { query: { mediaFileId: "mf-1" } });
+		const listed = await testHost.callRoute("GET", "/artifacts", { user: TEST_USER, query: { mediaFileId: "mf-1" } });
 		expect(listed.body).toMatchObject({
 			artifacts: [{ mediaFileId: "mf-1", kind: "preview", contentType: "application/json" }],
 		});
 	});
 
-	test("job route enqueues a job and both job and task handlers return their fixtures", async () => {
+	test("job route enqueues a job and both job handlers return their fixtures", async () => {
 		const testHost = await setupKitchenSink();
+		const probeJobName = testHost.registeredJobs.find((job) => job.title === "Kitchen Sink probe job")?.name;
+		const scheduledJobName = testHost.registeredJobs.find((job) => job.title === "Kitchen Sink scheduled tick")?.name;
+		if (probeJobName === undefined || scheduledJobName === undefined) throw new Error("probe jobs were not registered");
 
-		const queued = await testHost.callRoute("POST", "/job", { body: { message: "hi" } });
-		expect(queued.body).toMatchObject({ name: "kitchensink.probe-job" });
-		expect(testHost.enqueuedJobs).toEqual([
-			{ name: "kitchensink.probe-job", data: { message: "hi" }, options: { dedupeKey: "kitchensink.probe-job" } },
-		]);
-		expect(await testHost.runJob("kitchensink.probe-job", { message: "job" })).toEqual({ handled: true, message: "job" });
-		expect(await testHost.runTask("kitchensink.probe-task")).toBe("kitchensink.task tick");
+		const queued = await testHost.callRoute("POST", "/job", { user: TEST_USER, body: { message: "hi" } });
+		expect(queued.body).toMatchObject({ name: probeJobName });
+		expect(testHost.enqueuedJobs).toEqual([{ name: probeJobName, data: { message: "hi" }, options: { dedupeKey: probeJobName } }]);
+		expect(await testHost.runJob(probeJobName, { message: "job" })).toEqual({ handled: true, message: "job" });
+		expect(await testHost.runJob(scheduledJobName, undefined)).toBe("kitchensink.task tick");
 	});
 
 	test("room routes join the caller and send one message to room members", async () => {
 		const testHost = await setupKitchenSink();
 
-		const opened = await testHost.callRoute("GET", "/room", { query: { roomId: "kitchensink.room" } });
+		const opened = await testHost.callRoute("GET", "/room", { user: TEST_USER, query: { roomId: "kitchensink.room" } });
 		expect(opened.body).toEqual({ roomId: "kitchensink.room", members: [] });
 
 		const joined = await testHost.callRoute("POST", "/room/join", {
+			user: TEST_USER,
 			body: { roomId: "kitchensink.room", userId: "user-1", profileId: "profile-1" },
 		});
 		expect(joined.body).toEqual({
@@ -290,7 +301,10 @@ describe("Kitchen Sink", () => {
 			members: [{ userId: "user-1", profileId: "profile-1", online: false }],
 		});
 
-		const sent = await testHost.callRoute("POST", "/room/send", { body: { roomId: "kitchensink.room", message: "hello" } });
+		const sent = await testHost.callRoute("POST", "/room/send", {
+			user: TEST_USER,
+			body: { roomId: "kitchensink.room", message: "hello" },
+		});
 		expect(sent.body).toEqual({ roomId: "kitchensink.room", sent: true, type: "kitchensink.room.ping" });
 		expect(testHost.realtimeRoomSends).toEqual([
 			{
@@ -303,10 +317,10 @@ describe("Kitchen Sink", () => {
 
 	test("room members reflect seeded presence", async () => {
 		const testHost = await setupKitchenSink();
-		await testHost.callRoute("POST", "/room/join", { body: { roomId: "kitchensink.room", userId: "user-1" } });
+		await testHost.callRoute("POST", "/room/join", { user: TEST_USER, body: { roomId: "kitchensink.room", userId: "user-1" } });
 		testHost.setRoomMemberOnline("user-1", true);
 
-		const members = await testHost.callRoute("GET", "/room", { query: { roomId: "kitchensink.room" } });
+		const members = await testHost.callRoute("GET", "/room", { user: TEST_USER, query: { roomId: "kitchensink.room" } });
 		expect(members.body).toEqual({
 			roomId: "kitchensink.room",
 			members: [{ userId: "user-1", profileId: null, online: true }],
@@ -316,7 +330,7 @@ describe("Kitchen Sink", () => {
 	test("access route and registered policy both abstain", async () => {
 		const testHost = await setupKitchenSink();
 
-		const response = await testHost.callRoute("POST", "/access", { body: { userId: "user-1", mediaFileId: "mf-1" } });
+		const response = await testHost.callRoute("POST", "/access", { user: TEST_USER, body: { userId: "user-1", mediaFileId: "mf-1" } });
 		expect(response.body).toEqual({ allowed: true, denial: null });
 		expect(
 			await testHost.checkAccess({ userId: "user-1", profileId: "profile-1", resource: "stream", action: "play", mediaFileId: "mf-1" }),
@@ -344,17 +358,17 @@ describe("Kitchen Sink", () => {
 			audioStreams: [{ index: 0, channels: 2, isDefault: true }],
 		});
 
-		const metadata = await testHost.callRoute("GET", "/metadata", { query: { metadataId: "md-1" } });
+		const metadata = await testHost.callRoute("GET", "/metadata", { user: TEST_USER, query: { metadataId: "md-1" } });
 		expect(metadata.body).toEqual({ metadataId: "md-1", title: "Seeded Title", type: "movie" });
 
-		const revision = await testHost.callRoute("GET", "/revision", { query: { mediaFileId: "mf-1" } });
+		const revision = await testHost.callRoute("GET", "/revision", { user: TEST_USER, query: { mediaFileId: "mf-1" } });
 		expect(revision.body).toEqual({
 			size: 1234,
 			sourceMtimeMs: 1700000000000,
 			audioStreams: [{ index: 0, channels: 2, isDefault: true }],
 		});
 
-		const missing = await testHost.callRoute("GET", "/metadata", { query: { metadataId: "md-missing" } });
+		const missing = await testHost.callRoute("GET", "/metadata", { user: TEST_USER, query: { metadataId: "md-missing" } });
 		expect(missing.status).toBe(404);
 		expect(missing.body).toMatchObject({ code: "kitchensink.metadata_missing" });
 	});
@@ -362,10 +376,10 @@ describe("Kitchen Sink", () => {
 	test("frame route extracts webp and jpeg frames through the host ffmpeg API", async () => {
 		const testHost = await setupKitchenSink();
 
-		const webp = await testHost.callRoute("GET", "/frame", { query: { mediaFileId: "mf-1" } });
+		const webp = await testHost.callRoute("GET", "/frame", { user: TEST_USER, query: { mediaFileId: "mf-1" } });
 		expect(webp.body).toEqual({ contentType: "image/webp", bytes: 1 });
 
-		const jpeg = await testHost.callRoute("GET", "/frame", { query: { mediaFileId: "mf-1", format: "jpeg" } });
+		const jpeg = await testHost.callRoute("GET", "/frame", { user: TEST_USER, query: { mediaFileId: "mf-1", format: "jpeg" } });
 		expect(jpeg.body).toEqual({ contentType: "image/jpeg", bytes: 1 });
 	});
 
@@ -386,7 +400,7 @@ describe("Kitchen Sink", () => {
 		const srt = download?.content instanceof Uint8Array ? new TextDecoder().decode(download.content) : await download?.content.text();
 		expect(srt).toBe("1\n00:00:00,000 --> 00:00:01,000\nKitchen Sink\n\n");
 
-		const analyzer = await testHost.callRoute("GET", "/analyzer");
+		const analyzer = await testHost.callRoute("GET", "/analyzer", { user: TEST_USER });
 		expect(analyzer.body).toEqual({
 			id: "kitchensink.analyzer",
 			name: "Kitchen Sink Analyzer",
@@ -398,7 +412,7 @@ describe("Kitchen Sink", () => {
 	test("search and pre-roll endpoints return safe fixture payloads", async () => {
 		const testHost = await setupKitchenSink();
 
-		const search = await testHost.callRoute("GET", "/search", { query: { query: "matrix" } });
+		const search = await testHost.callRoute("GET", "/search", { user: TEST_USER, query: { query: "matrix" } });
 		expect(search.body).toEqual({
 			items: [
 				{
@@ -412,17 +426,19 @@ describe("Kitchen Sink", () => {
 			],
 		});
 
-		const preRoll = await testHost.callRoute("GET", "/pre-roll", { query: { mediaFileId: "mf-1" } });
+		const preRoll = await testHost.callRoute("GET", "/pre-roll", { user: TEST_USER, query: { mediaFileId: "mf-1" } });
 		expect(preRoll.body).toEqual({ entries: [] });
 	});
 
 	test("subscribes to every plugin event and logs an emitted payload", async () => {
 		const testHost = createPluginTestHost({
 			declaredCapabilities: DECLARED_CAPABILITIES,
-			verbose: true,
-			label: "kitchen-sink-label",
-			webhookSecret: "",
-			enqueueOnReady: false,
+			config: {
+				verbose: true,
+				label: "kitchen-sink-label",
+				webhookSecret: "",
+				enqueueOnReady: false,
+			},
 		});
 		const on = spyOn(testHost.events, "on");
 		const debug = spyOn(testHost.logger, "debug");
@@ -445,11 +461,12 @@ describe("Kitchen Sink", () => {
 		const testHost = await setupKitchenSink({ config: { enqueueOnReady: true } });
 
 		await testHost.emit("media.file.ready", { libraryId: "lib-1", mediaFileId: "mf-1", metadataId: "md-1" });
+		const probeJobName = testHost.registeredJobs.find((job) => job.title === "Kitchen Sink probe job")?.name;
 		expect(testHost.enqueuedJobs).toEqual([
 			{
-				name: "kitchensink.probe-job",
+				name: probeJobName,
 				data: { message: "ready:mf-1" },
-				options: { dedupeKey: "kitchensink.probe-job:ready" },
+				options: { dedupeKey: `${probeJobName}:ready` },
 			},
 		]);
 	});
@@ -478,10 +495,12 @@ describe("Kitchen Sink", () => {
 	test("search.query operations log and return the input and output unchanged", async () => {
 		const testHost = createPluginTestHost({
 			declaredCapabilities: DECLARED_CAPABILITIES,
-			verbose: true,
-			label: "kitchen-sink-label",
-			webhookSecret: "",
-			enqueueOnReady: false,
+			config: {
+				verbose: true,
+				label: "kitchen-sink-label",
+				webhookSecret: "",
+				enqueueOnReady: false,
+			},
 		});
 		const before = spyOn(testHost.operations, "before");
 		const after = spyOn(testHost.operations, "after");
@@ -500,10 +519,12 @@ describe("Kitchen Sink", () => {
 	test("setup fails fast when the public route capability is not declared", async () => {
 		const testHost = createPluginTestHost({
 			declaredCapabilities: DECLARED_CAPABILITIES.filter((capability) => capability !== "httpPublicRoute"),
-			verbose: true,
-			label: "kitchen-sink-label",
-			webhookSecret: "",
-			enqueueOnReady: false,
+			config: {
+				verbose: true,
+				label: "kitchen-sink-label",
+				webhookSecret: "",
+				enqueueOnReady: false,
+			},
 		});
 
 		await expect(configuredPlugin.setup(testHost)).rejects.toMatchObject({
@@ -517,7 +538,7 @@ describe("Kitchen Sink", () => {
 			capabilities: DECLARED_CAPABILITIES.filter((capability) => capability !== "storage"),
 		});
 
-		await expect(testHost.callRoute("GET", "/storage")).rejects.toMatchObject({
+		await expect(testHost.callRoute("GET", "/storage", { user: TEST_USER })).rejects.toMatchObject({
 			code: "plugin.capability_undeclared",
 			params: { capability: "storage" },
 		});

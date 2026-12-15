@@ -19,7 +19,7 @@ function findRoute(host: ProbeHost, method: string, path: string): PluginHttpRou
 }
 
 async function setupProbe(): Promise<ProbeHost> {
-	const host = createPluginTestHost({ verbose: true, label: "probe-label" });
+	const host = createPluginTestHost({ config: { verbose: true, label: "probe-label" } });
 	const probe: ReelVaultPlugin = plugin;
 	await probe.setup(host);
 
@@ -33,7 +33,13 @@ describe("Plugin Probe", () => {
 		expect(host.registeredProviders.map((provider) => provider.id)).toEqual(["plugin-probe.metadata"]);
 		expect(host.registeredSubtitleProviders.map((provider) => provider.id)).toEqual(["plugin-probe.subtitles"]);
 		expect(host.registeredMediaAnalyzers.map((analyzer) => analyzer.id)).toEqual(["plugin-probe.analyzer"]);
-		expect(host.registeredJobs.map((job) => job.name)).toEqual(["plugin-probe.job"]);
+		expect(host.registeredJobs.map((job) => job.title)).toEqual(["Plugin Probe job", "Plugin Probe scheduled tick"]);
+		expect(host.registeredJobs.every((job) => job.name !== undefined && job.name.length > 0)).toBe(true);
+		expect(host.registeredTasks).toEqual([]);
+		const scheduledJob = host.registeredJobs.find((job) => job.title === "Plugin Probe scheduled tick");
+		expect(scheduledJob?.triggers).toHaveLength(1);
+		expect(scheduledJob?.triggers?.[0]).toMatchObject({ type: "interval", intervalMinutes: 60 });
+		expect(scheduledJob?.triggers?.[0]?.id).toBeTruthy();
 		expect(host.registeredAccessPolicies.map((policy) => policy.id)).toEqual(["plugin-probe.access"]);
 		expect(host.registeredChannels.map((channel) => channel.id)).toEqual(["plugin-probe.channel"]);
 		expect(host.registeredRoutes.map((route) => `${route.method} ${route.path}`)).toEqual([
@@ -66,7 +72,7 @@ describe("Plugin Probe", () => {
 	});
 
 	test("subscribes to all current plugin events and logs an emitted payload without failing", async () => {
-		const host = createPluginTestHost({ verbose: true, label: "probe-label" });
+		const host = createPluginTestHost({ config: { verbose: true, label: "probe-label" } });
 		const on = spyOn(host.events, "on");
 		const debug = spyOn(host.logger, "debug");
 		const error = spyOn(host.logger, "error");
@@ -139,7 +145,8 @@ describe("Plugin Probe", () => {
 		await job.handler(request({ message: "hi" }));
 		await notify.handler(request({ message: "probe message" }));
 
-		expect(host.enqueuedJobs).toEqual([{ name: "plugin-probe.job", data: { message: "hi" }, options: { dedupeKey: "plugin-probe.job" } }]);
+		const probeJobName = host.registeredJobs.find((candidate) => candidate.title === "Plugin Probe job")?.name;
+		expect(host.enqueuedJobs).toEqual([{ name: probeJobName, data: { message: "hi" }, options: { dedupeKey: probeJobName } }]);
 		expect(host.createdNotifications).toEqual([
 			{
 				userId: "user-1",

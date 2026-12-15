@@ -41,10 +41,10 @@ declared level), and require an authenticated user.
 | `POST` | `/notify` | Creates an in-app notification for the calling user; optional `message`. |
 | `POST` | `/markers` | Writes one safe `chapter` marker for `mediaFileId`; optional `startSeconds`/`endSeconds` (defaults 5/10). |
 | `POST` | `/realtime` | Sends a `plugin-probe.ping` event to the calling user and profile; optional `broadcast: true`. |
-| `POST` | `/job` | Enqueues the `plugin-probe.job` probe job; optional `message`. |
+| `POST` | `/job` | Enqueues the probe job; optional `message`. |
 
-A scheduled task (`plugin-probe.task`) is registered at setup with a one-hour
-interval trigger; it only writes a log line.
+A scheduled tick job is registered at setup via `host.jobs.register` with a
+one-hour interval trigger (server-owned id); it only writes a log line.
 
 ## What it logs
 

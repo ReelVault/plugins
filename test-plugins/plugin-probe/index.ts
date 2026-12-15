@@ -46,8 +46,6 @@ const EVENT_NAMES = [
 ] as const satisfies readonly PluginEventName[];
 
 const STORAGE_KEY = "probe.state";
-const JOB_NAME = "plugin-probe.job";
-const TASK_ID = "plugin-probe.task";
 const METADATA_PROVIDER_ID = "plugin-probe.metadata";
 const SUBTITLE_PROVIDER_ID = "plugin-probe.subtitles";
 const ANALYZER_ID = "plugin-probe.analyzer";
@@ -75,7 +73,6 @@ interface ProbeRegistrations {
 	subtitleProviders: string[];
 	analyzers: string[];
 	jobs: string[];
-	tasks: string[];
 	accessPolicies: string[];
 	notificationChannels: string[];
 	authProviders: string[];
@@ -90,7 +87,6 @@ const registrations: ProbeRegistrations = {
 	subtitleProviders: [],
 	analyzers: [],
 	jobs: [],
-	tasks: [],
 	accessPolicies: [],
 	notificationChannels: [],
 	authProviders: [],
@@ -107,7 +103,6 @@ function resetRegistrations(): void {
 	registrations.subtitleProviders = [];
 	registrations.analyzers = [];
 	registrations.jobs = [];
-	registrations.tasks = [];
 	registrations.accessPolicies = [];
 	registrations.notificationChannels = [];
 	registrations.authProviders = [];
@@ -137,7 +132,6 @@ function summary(): Record<string, unknown> {
 		subtitleProviders: [...registrations.subtitleProviders],
 		analyzers: [...registrations.analyzers],
 		jobs: [...registrations.jobs],
-		tasks: [...registrations.tasks],
 		accessPolicies: [...registrations.accessPolicies],
 		notificationChannels: [...registrations.notificationChannels],
 		authProviders: [...registrations.authProviders],
@@ -343,8 +337,7 @@ export default definePlugin(config, {
 			}),
 		);
 
-		await host.jobs.register({
-			name: JOB_NAME,
+		const probeJob = await host.jobs.register<ProbeJobData>({
 			title: "Plugin Probe job",
 			description: "Logs a harmless probe payload when enqueued by POST /job.",
 			options: { attempts: 1, removeOnComplete: true },
@@ -354,7 +347,7 @@ export default definePlugin(config, {
 				return { handled: true, message: job.data.message };
 			},
 		});
-		registrations.jobs.push(JOB_NAME);
+		registrations.jobs.push(probeJob.id);
 
 		await addRoute(
 			route({
@@ -363,7 +356,7 @@ export default definePlugin(config, {
 				access: "user",
 				body: t.Object({ message: t.Optional(t.String()) }),
 				handler: async ({ body }) => {
-					const handle = await host.jobs.enqueue(JOB_NAME, { message: body.message ?? "probe" }, { dedupeKey: JOB_NAME });
+					const handle = await probeJob.enqueue({ message: body.message ?? "probe" }, { dedupeKey: probeJob.name });
 					log("debug", "POST /job", { jobId: handle.id });
 
 					return ok(handle);
@@ -371,17 +364,16 @@ export default definePlugin(config, {
 			}),
 		);
 
-		await host.tasks.register({
-			id: TASK_ID,
-			name: TASK_ID,
+		const scheduledJob = await host.jobs.register({
+			title: "Plugin Probe scheduled tick",
 			description: "Logs a scheduled Plugin Probe tick once an hour.",
-			defaultTriggers: [{ id: `${TASK_ID}.interval`, type: "interval", intervalMinutes: 60 }],
-			run: () => {
-				log("info", "Scheduled probe task tick", { taskId: TASK_ID });
-				return Promise.resolve("plugin-probe.task tick");
+			triggers: [{ type: "interval", intervalMinutes: 60 }],
+			handler: (job: PluginJobContext) => {
+				log("info", "Scheduled probe tick", { taskId: job.taskId });
+				return "plugin-probe.task tick";
 			},
 		});
-		registrations.tasks.push(TASK_ID);
+		registrations.jobs.push(scheduledJob.id);
 
 		await host.providers.register(metadataProvider());
 		registrations.providers.push(METADATA_PROVIDER_ID);

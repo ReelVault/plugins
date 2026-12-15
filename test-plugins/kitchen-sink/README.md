@@ -98,8 +98,9 @@ to load a route without a declared level.
   are **trusted in-process objects, not a sandbox**: the host does not clone,
   validate or time-box them, so a consumer must never treat one as isolated
   data. Only the fixture's own known `ping()` method is called.
-- **Jobs/tasks**: `kitchensink.probe-job` (enqueued by `/job`) and
-  `kitchensink.probe-task` (hourly interval, log only).
+- **Jobs**: a probe job (enqueued by `/job` and `media.file.ready`) and a
+  scheduled tick job (hourly interval trigger, log only). Both are registered
+  via `host.jobs.register` and get server-owned ids.
 - **Lifecycle**: `setup`, `onEnable`, `onDisable` and `onUnload` all log.
 
 ## UI surfaces
@@ -123,7 +124,7 @@ bunx tsc -p test-plugins/kitchen-sink/tsconfig.json --noEmit
 ```
 
 `index.test.ts` uses `createPluginTestHost({ declaredCapabilities: [...] })`,
-`callRoute` for user/admin/public routes, `runJob`, `runTask`, room drivers, raw
+`callRoute` for user/admin/public routes, `runJob`, room drivers, raw
 body bytes, hook drivers, operation handlers and two capability-denied paths.
 Assertions use literal expected values. The SSE frames are asserted from the
 `callRoute` response via `readRouteStream` from `@reelvault/sdk/testing`; the

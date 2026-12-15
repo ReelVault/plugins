@@ -4,6 +4,7 @@ import {
 	type PluginHost,
 	type PluginHttpRoute,
 	type PluginJobContext,
+	type PluginJobRegistration,
 	type PluginMediaRevision,
 	readStored,
 	route,
@@ -23,11 +24,6 @@ import {
 	type SegmentDetection,
 	type SiblingEnvelope,
 } from "./src/detect";
-
-export const ANALYZE_JOB = "analyze-intro";
-export const BACKFILL_JOB = "backfill-intros";
-export const CLEANUP_JOB = "cleanup-intros";
-export const CLEANUP_TASK = "cleanup-intros";
 
 const PLUGIN_ID = "org.reelvault.test.intro-detect";
 const PLUGIN_VERSION = "1.0.0";
@@ -209,12 +205,12 @@ async function noteAnalysis(host: PluginHost<IntroDetectConfig>, mediaFileId: st
 }
 
 async function enqueueAnalysis(
-	host: PluginHost<IntroDetectConfig>,
+	analyzeJob: PluginJobRegistration<AnalyzeData>,
 	mediaFileId: string,
 	force: boolean,
 ): Promise<{ jobId: string; dedupeKey: string }> {
 	const dedupeKey = dedupeKeyFor(mediaFileId);
-	const handle = await host.jobs.enqueue(ANALYZE_JOB, { mediaFileId, force }, { dedupeKey });
+	const handle = await analyzeJob.enqueue({ mediaFileId, force }, { dedupeKey });
 	return { jobId: handle.id, dedupeKey };
 }
 
@@ -401,7 +397,11 @@ async function analyze(host: PluginHost<IntroDetectConfig>, data: AnalyzeData): 
 	}
 }
 
-async function backfill(host: PluginHost<IntroDetectConfig>, job: PluginJobContext<BackfillData>): Promise<BackfillResult> {
+async function backfill(
+	host: PluginHost<IntroDetectConfig>,
+	job: PluginJobContext<BackfillData>,
+	analyzeJob: PluginJobRegistration<AnalyzeData>,
+): Promise<BackfillResult> {
 	const data = job.data;
 	const isAborted = (): boolean => job.signal.aborted;
 	const limit = numberSetting(data.limit, PAGE_SIZE, 1, 500);
@@ -415,15 +415,15 @@ async function backfill(host: PluginHost<IntroDetectConfig>, job: PluginJobConte
 		if (page.length === 0) break;
 		for (const info of page) {
 			if (isAborted() || scanned >= maxFiles) break;
-			await enqueueAnalysis(host, info.mediaFileId, false);
+			await enqueueAnalysis(analyzeJob, info.mediaFileId, false);
 			scanned += 1;
 			enqueued += 1;
 		}
 		offset += page.length;
-		await job.updateProgress?.(Math.min(99, Math.round((100 * scanned) / maxFiles)));
+		await job.updateProgress(Math.min(99, Math.round((100 * scanned) / maxFiles)));
 		if (page.length < limit) break;
 	}
-	await job.updateProgress?.(100);
+	await job.updateProgress(100);
 
 	return { scanned, enqueued, aborted: isAborted() };
 }
@@ -496,6 +496,28 @@ export default definePlugin(config, {
 		const current = settings(host);
 		log("info", "intro-detect: setup", { autoRun: current.autoRun, windowSeconds: current.windowSeconds });
 
+		const analyzeJob = await host.jobs.register<AnalyzeData, AnalysisResult>({
+			title: "Analyze intro/credits",
+			description: "Extract a mono audio envelope, compare it with cached sibling episodes and write intro/credits markers.",
+			options: { attempts: 1, removeOnComplete: true, timeoutMs: FFMPEG_TIMEOUT_MS + 30_000 },
+			handler: (job) => analyze(host, job.data),
+		});
+
+		await host.jobs.register<BackfillData, BackfillResult>({
+			title: "Backfill intro detection",
+			description: "Enqueue intro analysis for every media file in bounded pages.",
+			options: { attempts: 1 },
+			handler: (job) => backfill(host, job, analyzeJob),
+		});
+
+		await host.jobs.register<CleanupData, CleanupResult>({
+			title: "Cleanup intro cache",
+			description: "Remove cached fingerprints for missing files or changed source revisions. Runs daily.",
+			options: { attempts: 1 },
+			triggers: [{ type: "daily", timeOfDay: "03:00" }],
+			handler: (job) => cleanup(host, job),
+		});
+
 		const registerRoute = async (definition: PluginHttpRoute): Promise<void> => {
 			await host.routes.register(definition);
 		};
@@ -518,59 +540,17 @@ export default definePlugin(config, {
 				body: AnalyzeBodySchema,
 				response: AnalyzeResponseSchema,
 				handler: async ({ body }) => {
-					const { jobId, dedupeKey } = await enqueueAnalysis(host, body.mediaFileId, true);
+					const { jobId, dedupeKey } = await enqueueAnalysis(analyzeJob, body.mediaFileId, true);
 					await noteAnalysis(host, body.mediaFileId, "queued");
 					return ok({ mediaFileId: body.mediaFileId, jobId, dedupeKey, forced: true });
 				},
 			}),
 		);
 
-		await host.jobs.register<AnalyzeData, AnalysisResult>({
-			name: ANALYZE_JOB,
-			title: "Analyze intro/credits",
-			description: "Extract a mono audio envelope, compare it with cached sibling episodes and write intro/credits markers.",
-			options: { attempts: 1, removeOnComplete: true, timeoutMs: FFMPEG_TIMEOUT_MS + 30_000 },
-			handler: (job) => analyze(host, job.data),
-		});
-
-		await host.jobs.register<BackfillData, BackfillResult>({
-			name: BACKFILL_JOB,
-			title: "Backfill intro detection",
-			description: "Enqueue intro analysis for every media file in bounded pages.",
-			options: { attempts: 1 },
-			handler: (job) => backfill(host, job),
-		});
-
-		await host.jobs.register<CleanupData, CleanupResult>({
-			name: CLEANUP_JOB,
-			title: "Cleanup intro cache",
-			description: "Remove cached fingerprints for missing files or changed source revisions.",
-			options: { attempts: 1 },
-			handler: (job) => cleanup(host, job),
-		});
-
-		await host.tasks.register({
-			id: CLEANUP_TASK,
-			name: CLEANUP_TASK,
-			description: "Daily bounded cleanup of stale intro-detection cache entries.",
-			defaultTriggers: [{ id: `${CLEANUP_TASK}.daily`, type: "daily", timeOfDay: "03:00" }],
-			run: async () => {
-				const result = await cleanup(host, {
-					taskId: CLEANUP_TASK,
-					name: CLEANUP_TASK,
-					data: {},
-					attempt: 1,
-					signal: new AbortController().signal,
-					logger: host.logger,
-				});
-				return `cleanup-intros: removed ${result.removed} of ${result.inspected} cache entries`;
-			},
-		});
-
 		const enqueueFromEvent = async (mediaFileId: string): Promise<void> => {
 			if (!settings(host).autoRun) return;
 			try {
-				await enqueueAnalysis(host, mediaFileId, false);
+				await enqueueAnalysis(analyzeJob, mediaFileId, false);
 			} catch {
 				log("warn", "intro-detect: could not enqueue analysis from event", { mediaFileId });
 			}

@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import type { ReelVaultPlugin } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
-import plugin, { ANALYZE_JOB, BACKFILL_JOB, CLEANUP_JOB, CLEANUP_TASK } from "./index";
+import plugin from "./index";
 import { cacheKeyFor, dedupeKeyFor, isStaleFingerprint, revisionFingerprint } from "./src/cache";
 import { normalizeEnvelope, quantizeEnvelope } from "./src/detect";
 import { envelopeToPcm, episodeEnvelope } from "./src/test-signals";
@@ -10,7 +10,6 @@ const CAPABILITIES = ["mediaRead", "ffmpegRun", "markers", "jobs", "eventHandler
 const STORAGE_SAFE_KEY = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const underTest: ReelVaultPlugin = plugin;
 type Host = ReturnType<typeof createPluginTestHost>;
-type HostConfig = Parameters<typeof createPluginTestHost>[0];
 
 /** Structural stand-in: the SDK exports this type from plugin/types.ts but not from the plugin entrypoint. */
 interface MediaFileInfo {
@@ -24,10 +23,17 @@ interface MediaFileInfo {
 	episodeId?: string | null | undefined;
 }
 
-async function setup(config: HostConfig = {}): Promise<Host> {
-	const host = createPluginTestHost({ declaredCapabilities: CAPABILITIES, ...config });
+async function setup(config: Record<string, unknown> = {}): Promise<Host> {
+	const host = createPluginTestHost({ declaredCapabilities: CAPABILITIES, config });
 	await underTest.setup(host);
 	return host;
+}
+
+/** The server-assigned name of the job registered with this title. */
+function jobName(host: Host, title: string): string {
+	const job = host.registeredJobs.find((candidate) => candidate.title === title);
+	if (job?.name === undefined) throw new Error(`job "${title}" was not registered`);
+	return job.name;
 }
 
 function fileInfo(mediaFileId: string, metadataId = "md-1"): MediaFileInfo {
@@ -59,14 +65,23 @@ function cachedRecord(mediaFileId: string, revisionKey: string, groupKey = "meta
 }
 
 describe("intro-detect plugin", () => {
-	test("registers jobs, routes, task and event handlers", async () => {
+	test("registers jobs, routes and event handlers; cleanup carries the daily trigger", async () => {
 		const host = createPluginTestHost({ declaredCapabilities: CAPABILITIES });
 		const on = spyOn(host.events, "on");
 		await underTest.setup(host);
 
-		expect(host.registeredJobs.map((job) => job.name)).toEqual([ANALYZE_JOB, BACKFILL_JOB, CLEANUP_JOB]);
+		expect(host.registeredJobs.map((job) => job.title)).toEqual([
+			"Analyze intro/credits",
+			"Backfill intro detection",
+			"Cleanup intro cache",
+		]);
+		expect(host.registeredJobs.every((job) => job.name !== undefined && job.name.length > 0)).toBe(true);
+		expect(host.registeredTasks).toEqual([]);
+		const cleanupJob = host.registeredJobs.find((job) => job.title === "Cleanup intro cache");
+		expect(cleanupJob?.triggers).toHaveLength(1);
+		expect(cleanupJob?.triggers?.[0]).toMatchObject({ type: "daily", timeOfDay: "03:00" });
+		expect(cleanupJob?.triggers?.[0]?.id).toBeTruthy();
 		expect(host.registeredRoutes.map((route) => `${route.method} ${route.path}`)).toEqual(["GET /status", "POST /analyze"]);
-		expect(host.registeredTasks.map((task) => task.id)).toEqual([CLEANUP_TASK]);
 		expect(on.mock.calls.map(([event]) => event)).toEqual(["media.file.ready", "media.file.technical-data-updated"]);
 	});
 
@@ -81,7 +96,10 @@ describe("intro-detect plugin", () => {
 		});
 
 		expect(host.enqueuedJobs).toHaveLength(2);
-		expect(host.enqueuedJobs[0]).toMatchObject({ name: ANALYZE_JOB, data: { mediaFileId: "mf-1", force: false } });
+		expect(host.enqueuedJobs[0]).toMatchObject({
+			name: jobName(host, "Analyze intro/credits"),
+			data: { mediaFileId: "mf-1", force: false },
+		});
 		expect(host.enqueuedJobs[0]?.options?.dedupeKey).toBe(dedupeKeyFor("mf-1"));
 
 		const disabled = await setup({ autoRun: false });
@@ -118,29 +136,31 @@ describe("intro-detect plugin", () => {
 
 	test("analysis guards missing files, missing paths, failed ffmpeg and missing stdout", async () => {
 		const host = await setup();
-		const missing = await host.runJob(ANALYZE_JOB, { mediaFileId: "absent" });
+		const analyzeJobName = jobName(host, "Analyze intro/credits");
+		const missing = await host.runJob(analyzeJobName, { mediaFileId: "absent" });
 		expect(missing).toMatchObject({ status: "skipped", reason: "media_file_not_found" });
 
 		host.setMediaFile({ id: "no-path", metadataId: "md-1", fileName: "ep.mkv", available: true });
-		const noPath = await host.runJob(ANALYZE_JOB, { mediaFileId: "no-path" });
+		const noPath = await host.runJob(analyzeJobName, { mediaFileId: "no-path" });
 		expect(noPath).toMatchObject({ status: "skipped", reason: "missing_file_path" });
 
 		host.setMediaFile({ id: "mf-1", metadataId: "md-1", fileName: "ep.mkv", filePath: "/lib/ep.mkv", available: true });
 		const run = spyOn(host.ffmpeg, "runAnalyse").mockImplementation(async () => ({ exitCode: 1, stderr: "decode failed" }));
-		const failed = await host.runJob(ANALYZE_JOB, { mediaFileId: "mf-1" });
+		const failed = await host.runJob(analyzeJobName, { mediaFileId: "mf-1" });
 		expect(failed).toMatchObject({ status: "error", reason: "ffmpeg_exit_1" });
 
 		run.mockImplementation(async () => ({ exitCode: 0, stderr: "" }));
-		const noStdout = await host.runJob(ANALYZE_JOB, { mediaFileId: "mf-1" });
+		const noStdout = await host.runJob(analyzeJobName, { mediaFileId: "mf-1" });
 		expect(noStdout).toMatchObject({ status: "error", reason: "no_pcm_output" });
 
 		run.mockImplementation(() => Promise.reject(new Error("ffmpeg unavailable")));
-		const thrown = await host.runJob(ANALYZE_JOB, { mediaFileId: "mf-1" });
+		const thrown = await host.runJob(analyzeJobName, { mediaFileId: "mf-1" });
 		expect(thrown).toMatchObject({ status: "error", reason: "ffmpeg unavailable" });
 	});
 
 	test("analysis writes native markers, caches by revision and preserves other markers", async () => {
 		const host = await setup({ verbose: true });
+		const analyzeJobName = jobName(host, "Analyze intro/credits");
 		host.setMediaFile({ id: "mf-1", metadataId: "md-1", fileName: "ep1.mkv", filePath: "/lib/ep1.mkv", available: true });
 		host.setExistingMarkers("mf-1", [
 			{
@@ -166,7 +186,7 @@ describe("intro-detect plugin", () => {
 			calls.push({ args: args[0] as string[], options: args[1] });
 			return Promise.resolve({ exitCode: 0, stderr: "", stdout: pcm });
 		});
-		const result = await host.runJob(ANALYZE_JOB, { mediaFileId: "mf-1" });
+		const result = await host.runJob(analyzeJobName, { mediaFileId: "mf-1" });
 
 		expect(result).toMatchObject({ status: "analyzed", mediaFileId: "mf-1", markers: 1 });
 		expect(calls[0]?.args).toEqual(["-i", "/lib/ep1.mkv", "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]);
@@ -184,7 +204,7 @@ describe("intro-detect plugin", () => {
 		const stored = await host.storage.get(cacheKeyFor("mf-1", revisionKey));
 		expect(stored).toMatchObject({ mediaFileId: "mf-1", groupKey: "metadata:md-1", revisionKey });
 
-		const cached = await host.runJob(ANALYZE_JOB, { mediaFileId: "mf-1" });
+		const cached = await host.runJob(analyzeJobName, { mediaFileId: "mf-1" });
 		expect(cached).toMatchObject({ status: "cached", mediaFileId: "mf-1" });
 		expect(run).toHaveBeenCalledTimes(1);
 		expect(host.getAllMarkers("mf-1")).toHaveLength(2);
@@ -192,6 +212,7 @@ describe("intro-detect plugin", () => {
 
 	test("no cached siblings means no intro marker", async () => {
 		const host = await setup();
+		const analyzeJobName = jobName(host, "Analyze intro/credits");
 		host.setMediaFile({ id: "mf-1", metadataId: "md-1", fileName: "ep.mkv", filePath: "/lib/ep.mkv", available: true });
 		spyOn(host.ffmpeg, "runAnalyse").mockImplementation(async () => ({
 			exitCode: 0,
@@ -199,7 +220,7 @@ describe("intro-detect plugin", () => {
 			stdout: envelopeToPcm(episodeEnvelope(120, 12, 1)),
 		}));
 
-		const result = await host.runJob(ANALYZE_JOB, { mediaFileId: "mf-1" });
+		const result = await host.runJob(analyzeJobName, { mediaFileId: "mf-1" });
 		expect(result).toMatchObject({ status: "analyzed", markers: 0 });
 		expect(host.getAllMarkers("mf-1")).toHaveLength(0);
 	});
@@ -214,39 +235,43 @@ describe("intro-detect plugin", () => {
 			return Promise.resolve(files.slice(offset, offset + limit));
 		});
 
-		const result = await host.runJob(BACKFILL_JOB, { limit: 2, maxFiles: 10 });
+		const backfillJobName = jobName(host, "Backfill intro detection");
+		const result = await host.runJob(backfillJobName, { limit: 2, maxFiles: 10 });
 		expect(result).toEqual({ scanned: 5, enqueued: 5, aborted: false });
 		expect(host.enqueuedJobs.map((job) => job.data)).toEqual(files.map((file) => ({ mediaFileId: file.mediaFileId, force: false })));
-		expect(host.jobProgress.findLast((entry) => entry.name === BACKFILL_JOB)?.percent).toBe(100);
+		expect(host.jobProgress.findLast((entry) => entry.name === backfillJobName)?.percent).toBe(100);
 
-		const job = host.registeredJobs.find((candidate) => candidate.name === BACKFILL_JOB);
+		const job = host.registeredJobs.find((candidate) => candidate.name === backfillJobName);
 		if (job === undefined) throw new Error("backfill job was not registered");
 		const controller = new AbortController();
 		controller.abort();
 		const before = host.enqueuedJobs.length;
 		await job.handler({
 			taskId: "aborted-backfill",
-			name: BACKFILL_JOB,
+			name: backfillJobName,
 			data: { limit: 2 },
 			attempt: 1,
 			signal: controller.signal,
 			logger: host.logger,
+			updateProgress: () => Promise.resolve(),
 		});
 		expect(host.enqueuedJobs).toHaveLength(before);
 	});
 
-	test("cleanup removes fingerprints for missing files and the scheduled task runs", async () => {
+	test("cleanup removes fingerprints for missing files; scheduled trigger runs the same job", async () => {
 		const host = await setup();
 		const revisionKey = revisionFingerprint(null);
 		await host.storage.set(cacheKeyFor("keep", revisionKey), cachedRecord("keep", revisionKey));
 		await host.storage.set(cacheKeyFor("gone", revisionKey), cachedRecord("gone", revisionKey));
 		spyOn(host.media, "listAllMediaFiles").mockImplementation(async () => [fileInfo("keep")]);
 
-		const result = await host.runJob(CLEANUP_JOB, {});
+		const cleanupJobName = jobName(host, "Cleanup intro cache");
+		const result = await host.runJob(cleanupJobName, {});
 		expect(result).toEqual({ inspected: 2, removed: 1, aborted: false });
 		expect(await host.storage.get(cacheKeyFor("keep", revisionKey))).toBeDefined();
 		expect(await host.storage.get(cacheKeyFor("gone", revisionKey))).toBeUndefined();
-		expect(await host.runTask(CLEANUP_TASK)).toContain("cleanup-intros:");
+		// A scheduled trigger run enqueues `{}` (the server default) and returns the job result object.
+		expect(await host.runJob(cleanupJobName, {})).toEqual({ inspected: 1, removed: 0, aborted: false });
 	});
 
 	test("cache helpers produce storage-safe keys and correct staleness decisions", () => {
