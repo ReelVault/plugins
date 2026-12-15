@@ -6,7 +6,7 @@ import { DiscoverService } from "./src/discover-service";
 import { GenreTilesService } from "./src/genre-tiles";
 import { ProviderAccess } from "./src/provider-access";
 import { RequestConflictError, RequestNotFoundError, RequestPermissionError, RequestsManager } from "./src/requests-manager";
-import type { CreateMediaRequestInput, MediaRequestStatus } from "./types";
+import type { ComingSoonItem, CreateMediaRequestInput, MediaRequestStatus } from "./types";
 
 const DISCOVERY_CATEGORIES: ReadonlySet<string> = new Set([
 	"trending",
@@ -283,9 +283,21 @@ export default definePlugin(config, {
 				if (!host.config.showDashboardSection) {
 					return { body: { enabled: false, items: [] } };
 				}
-				const items = (await manager.listRequests({ statuses: ["approved", "in_progress"] }))
+				const requests = (await manager.listRequests({ statuses: ["approved", "in_progress"] }))
 					.toSorted((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
 					.slice(0, 20);
+				// The shelf shows every user's requests to any signed-in caller, so it
+				// receives only the fields it renders and links with — never who asked.
+				const items: ComingSoonItem[] = requests.map((request) => ({
+					id: request.id,
+					title: request.title,
+					mediaType: request.mediaType,
+					...(request.year !== undefined ? { year: request.year } : {}),
+					...(request.providerId !== undefined ? { providerId: request.providerId } : {}),
+					...(request.externalId !== undefined ? { externalId: request.externalId } : {}),
+					...(request.posterPath !== undefined ? { posterPath: request.posterPath } : {}),
+					status: request.status,
+				}));
 				return { body: { enabled: true, items } };
 			},
 		});

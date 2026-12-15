@@ -90,7 +90,8 @@ const ALLOW_PATTERN = /\/\/\s*check-plugin:\s*allow\s+\S/;
 const LINE_SPLIT_PATTERN = /\r?\n/;
 const TS_FILE_PATTERN = /\.(?:ts|tsx)$/;
 const MINIFIED_FILE_PATTERN = /\.min\.tsx?$/;
-const TEST_FILE_PATTERN = /\.(?:test|spec)\.tsx?$/;
+/** Test/spec file suffix, shared by the source scan and the test-presence check. */
+export const TEST_FILE_PATTERN = /\.(?:test|spec)\.tsx?$/;
 const IDENTIFIER_START_PATTERN = /[A-Za-z_$]/;
 const IDENTIFIER_PART_PATTERN = /[A-Za-z0-9_$]/;
 const WHITESPACE_PATTERN = /\s/;
@@ -180,6 +181,7 @@ export function checkSource(text: string, file: string, declared: ReadonlySet<st
 		return;
 	}
 	const tokens = parsed.tokens;
+	const aliases = hostAliases(tokens);
 	for (let index = 0; index < tokens.length; index += 1) {
 		const token = tokens[index];
 		if (token === undefined || ALLOW_PATTERN.test(lines[token.line - 1] ?? "")) continue;
@@ -190,7 +192,7 @@ export function checkSource(text: string, file: string, declared: ReadonlySet<st
 			continue;
 		}
 
-		const call = hostCall(tokens, index);
+		const call = hostCall(tokens, index) ?? aliasCall(tokens, index, aliases);
 		if (call !== undefined) checkHostCall(call, declared, file, token.line, add);
 	}
 }
@@ -552,25 +554,145 @@ function hostCall(tokens: TokenList, index: number): HostCall | undefined {
 		method = third.name;
 		cursor = third.next;
 	}
-	cursor = skipTypeArguments(tokens, cursor);
-	if (!isPunctuation(tokens[cursor], "(")) return undefined;
 
-	const firstArgument = tokens[cursor + 1];
+	return finishHostCall(tokens, cursor, namespace, method);
+}
+
+/** Builds the call once the namespace/method and the cursor just past them are known. */
+function finishHostCall(tokens: TokenList, cursor: number, namespace: string, method: string): HostCall | undefined {
+	const openIndex = skipTypeArguments(tokens, cursor);
+	if (!isPunctuation(tokens[openIndex], "(")) return undefined;
+
+	const firstArgument = tokens[openIndex + 1];
 	const operationId = namespace === "operations" && firstArgument?.kind === "string" ? firstArgument.value : undefined;
-	const routeAccess = namespace === "routes" && method === "register" ? routeAccessValue(tokens, cursor) : undefined;
+	const routeAccess = namespace === "routes" && method === "register" ? routeAccessValue(tokens, openIndex) : undefined;
 
 	return { namespace, method, operationId, routeAccess };
 }
 
-/** One `.name` segment, allowing the `?.` / `!.` separators optional host slots are called through. */
+/** A variable assigned a host namespace (`const h = host.http`) or a host method (`const f = host.http.fetch`). */
+interface HostAlias {
+	readonly namespace: string;
+	/** Set when the variable holds one method, not the whole namespace. */
+	readonly method: string | undefined;
+}
+
+/**
+ * Lexical alias scan: `name = host.<path>` where the path ends the assignment
+ * (not a call). Deliberately narrow -- destructuring (`const { http } = host`),
+ * values passed through parameters or returned from helpers, and computed
+ * non-literal keys are not tracked; those references stay unchecked, like any
+ * other indirect access the token scan cannot resolve.
+ */
+function hostAliases(tokens: TokenList): ReadonlyMap<string, HostAlias> {
+	const aliases = new Map<string, HostAlias>();
+	for (let index = 0; index < tokens.length; index += 1) {
+		const token = tokens[index];
+		if (token?.kind !== "name") continue;
+		if (isPunctuation(tokens[index - 1], ".") || isPunctuation(tokens[index - 1], "?")) continue;
+		if (!(isPunctuation(tokens[index + 1], "=") && isName(tokens[index + 2], "host"))) continue;
+
+		const segments: string[] = [];
+		let cursor = index + 3;
+		while (segments.length < 3) {
+			const segment = readHostSegment(tokens, cursor);
+			if (segment === undefined) break;
+			segments.push(segment.name);
+			cursor = segment.next;
+		}
+		if (segments.length === 0) continue;
+		// Only a completed assignment counts: a call, a longer path, or a type
+		// argument list belongs to a different expression.
+		const terminator = tokens[cursor];
+		if (
+			terminator !== undefined &&
+			!(
+				isPunctuation(terminator, ";") ||
+				isPunctuation(terminator, ",") ||
+				isPunctuation(terminator, ")") ||
+				isPunctuation(terminator, "]") ||
+				isPunctuation(terminator, "}")
+			)
+		)
+			continue;
+
+		const alias = resolveHostAlias(segments);
+		if (alias !== undefined) aliases.set(token.text, alias);
+	}
+
+	return aliases;
+}
+
+function resolveHostAlias(segments: readonly string[]): HostAlias | undefined {
+	// The length guards make every destructured segment present.
+	if (segments.length === 1) {
+		const [first] = segments;
+		return { namespace: first, method: undefined };
+	}
+	if (segments.length === 2) {
+		const [first, second] = segments;
+		if (Object.hasOwn(HOST_CAPABILITIES, `${first}.${second}`)) return { namespace: `${first}.${second}`, method: undefined };
+
+		return { namespace: first, method: second };
+	}
+	if (segments.length === 3) {
+		const [first, second, third] = segments;
+
+		return { namespace: `${first}.${second}`, method: third };
+	}
+
+	return undefined;
+}
+
+/** A bare alias name called as `alias.<method>(...)` (namespace) or `alias(...)` (method), dot or bracket form. */
+function aliasCall(tokens: TokenList, index: number, aliases: ReadonlyMap<string, HostAlias>): HostCall | undefined {
+	const token = tokens[index];
+	if (token?.kind !== "name") return undefined;
+	if (isPunctuation(tokens[index - 1], ".") || isPunctuation(tokens[index - 1], "?")) return undefined;
+	const alias = aliases.get(token.text);
+	if (alias === undefined) return undefined;
+
+	if (alias.method !== undefined) return finishHostCall(tokens, index + 1, alias.namespace, alias.method);
+
+	const first = readHostSegment(tokens, index + 1);
+	if (first === undefined) return undefined;
+
+	let namespace = alias.namespace;
+	let method = first.name;
+	let cursor = first.next;
+	// `rooms.<method>(` through a `realtime` alias is the three-segment namespace again.
+	const second = readHostSegment(tokens, cursor);
+	if (second !== undefined) {
+		namespace = `${alias.namespace}.${first.name}`;
+		method = second.name;
+		cursor = second.next;
+	}
+
+	return finishHostCall(tokens, cursor, namespace, method);
+}
+
+/**
+ * One `.name` or `["name"]` segment, allowing the `?.` / `!.` separators
+ * optional host slots are called through. String-literal bracket notation is
+ * the same access as dot notation, so it normalizes to the same segment.
+ */
 function readHostSegment(tokens: TokenList, cursor: number): { readonly name: string; readonly next: number } | undefined {
 	let index = cursor;
 	while (isPunctuation(tokens[index], "?") || isPunctuation(tokens[index], "!")) index += 1;
-	if (!isPunctuation(tokens[index], ".")) return undefined;
-	const name = tokens[index + 1];
-	if (name?.kind !== "name") return undefined;
+	if (isPunctuation(tokens[index], ".")) {
+		const name = tokens[index + 1];
+		if (name?.kind !== "name") return undefined;
 
-	return { name: name.text, next: index + 2 };
+		return { name: name.text, next: index + 2 };
+	}
+	if (isPunctuation(tokens[index], "[")) {
+		const name = tokens[index + 1];
+		if (name?.kind !== "string" || !isPunctuation(tokens[index + 2], "]")) return undefined;
+
+		return { name: name.value, next: index + 3 };
+	}
+
+	return undefined;
 }
 
 /** Skips a `<...>` type-argument list after the method name (`host.services.get<T>(...)`); returns the cursor unchanged otherwise. */

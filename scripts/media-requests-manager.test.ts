@@ -3,7 +3,7 @@ import { createPluginTestHost } from "@reelvault/sdk/testing";
 import type { MediaRequestsConfig } from "../plugins/media-requests/config";
 import plugin from "../plugins/media-requests/index";
 import { RequestConflictError, RequestPermissionError, RequestsManager } from "../plugins/media-requests/src/requests-manager";
-import type { MediaRequestUser } from "../plugins/media-requests/types";
+import type { MediaRequest, MediaRequestUser } from "../plugins/media-requests/types";
 
 type Host = Parameters<NonNullable<typeof plugin.setup>>[0];
 
@@ -78,5 +78,103 @@ describe("media request manager", () => {
 		const request = await manager.createRequest({ title: "Mine", mediaType: "movie" }, alice);
 
 		await expect(manager.deleteRequest(request.id, bob.userId)).rejects.toBeInstanceOf(RequestPermissionError);
+	});
+
+	test("keeps working past the number of requests that overflowed one storage value", async () => {
+		const host = createPluginTestHost();
+		const manager = new RequestsManager(host, config({ autoApprove: true, maxActiveRequestsPerUser: 100 }));
+		// 120 requests with a long overview each: as one stored value this is far
+		// past the host's 64 KiB per-value limit, which used to fail creation.
+		const overview = "x".repeat(600);
+		const created: MediaRequest[] = [];
+		for (let index = 0; index < 120; index += 1) {
+			created.push(
+				await manager.createRequest(
+					{ title: `Long overview title ${index}`, mediaType: "movie", year: 2000 + (index % 25), overview, notes: `note ${index}` },
+					{ userId: `user-${index}` },
+				),
+			);
+		}
+
+		expect((await manager.listRequests()).length).toBe(120);
+		expect(await host.storage.get("requests_list")).toBeUndefined();
+		expect(await host.storage.get(`media_request_${created[0]?.id}`)).toBeDefined();
+
+		// Growing writes still work once the list is large.
+		const first = created[0];
+		if (!first) throw new Error("expected a created request");
+		await manager.markAsAvailable(first, "meta-1");
+		expect((await manager.getRequestById(first.id))?.status).toBe("available");
+		const second = created[1];
+		if (!second) throw new Error("expected a created request");
+		const updated = await manager.updateRequestStatus(second.id, "in_progress");
+		expect(updated.status).toBe("in_progress");
+		await manager.deleteRequest(second.id, "user-1");
+		expect(await manager.getRequestById(second.id)).toBeNull();
+	});
+
+	test("moves requests kept in the legacy single value into per-request keys on first use", async () => {
+		const host = createPluginTestHost();
+		const now = new Date().toISOString();
+		const legacy: MediaRequest = {
+			id: "legacy-1",
+			title: "Legacy title",
+			mediaType: "movie",
+			year: 1999,
+			requestedBy: { userId: "alice", userName: "Alice" },
+			status: "approved",
+			createdAt: now,
+			updatedAt: now,
+		};
+		await host.storage.set("requests_list", [legacy]);
+		const manager = new RequestsManager(host, config());
+
+		expect(await manager.getRequestById("legacy-1")).toEqual(legacy);
+		expect(await host.storage.get("requests_list")).toBeUndefined();
+		expect(await host.storage.get("media_request_legacy-1")).toEqual(legacy);
+		expect((await manager.listRequests()).map((request) => request.id)).toEqual(["legacy-1"]);
+	});
+
+	test("coming-soon exposes only the shelf fields, never who asked or their notes", async () => {
+		const host = createPluginTestHost({
+			capabilities: {
+				declared: ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
+				granted: ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
+			},
+			config: config({ autoApprove: true }),
+		});
+		await plugin.setup(host as unknown as Host);
+		const manager = new RequestsManager(host, config({ autoApprove: true }));
+		await manager.createRequest(
+			{
+				title: "Shelf movie",
+				mediaType: "movie",
+				year: 2024,
+				providerId: "tmdb",
+				externalId: "42",
+				posterPath: "/poster.jpg",
+				overview: "secret overview",
+				notes: "secret note",
+			},
+			{ userId: "alice", profileId: "alice-profile", userName: "Alice Secretname" },
+		);
+
+		const response = await host.callRoute("GET", "/coming-soon", { user: { id: "bob", role: "user", profileId: "bob-profile" } });
+		expect(response.status).toBe(200);
+		const body = response.body as { enabled: boolean; items: Array<Record<string, unknown>> };
+		expect(body.enabled).toBe(true);
+		expect(body.items).toHaveLength(1);
+		const item = body.items[0];
+		if (!item) throw new Error("expected a coming-soon item");
+		expect(Object.keys(item).toSorted()).toEqual(
+			["externalId", "id", "mediaType", "posterPath", "providerId", "status", "title", "year"].toSorted(),
+		);
+		expect(item).toMatchObject({ title: "Shelf movie", year: 2024, posterPath: "/poster.jpg", status: "approved" });
+		const serialized = JSON.stringify(body);
+		expect(serialized).not.toContain("alice");
+		expect(serialized).not.toContain("Alice Secretname");
+		expect(serialized).not.toContain("secret note");
+		expect(serialized).not.toContain("secret overview");
+		expect(serialized).not.toContain("requestedBy");
 	});
 });

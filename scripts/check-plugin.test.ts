@@ -486,6 +486,50 @@ describe("check-plugin", () => {
 		]);
 	});
 
+	test("checks bracketed host access like dot access", async () => {
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		for (const source of [
+			'await host["http"].fetch("https://example.com");\n',
+			'await host.http["fetch"]("https://example.com");\n',
+			'await host["http"]["fetch"]("https://example.com");\n',
+			"await host['http'].fetch(\"https://example.com\");\n",
+		]) {
+			write("index.ts", source);
+
+			const rejected = await runCheckPlugin({ dir });
+			expect(summary(rejected), source).toEqual([
+				["HOST_CAPABILITY_UNDECLARED", "host.http.fetch requires capability 'httpFetch' which is not declared in plugin.json"],
+				[...TESTS_MISSING],
+			]);
+		}
+
+		write("plugin.json", manifest({ capabilities: ["httpFetch"] }));
+		write("index.ts", 'await host["http"].fetch("https://example.com");\n');
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
+	test("checks host calls through a variable alias of a namespace or method", async () => {
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		for (const source of [
+			'const h = host.http;\nawait h.fetch("https://example.com");\n',
+			'const f = host.http.fetch;\nawait f("https://example.com");\n',
+		]) {
+			write("index.ts", source);
+
+			const rejected = await runCheckPlugin({ dir });
+			expect(summary(rejected), source).toEqual([
+				["HOST_CAPABILITY_UNDECLARED", "host.http.fetch requires capability 'httpFetch' which is not declared in plugin.json"],
+				[...TESTS_MISSING],
+			]);
+		}
+
+		write("plugin.json", manifest({ capabilities: ["httpFetch"] }));
+		write("index.ts", 'const h = host.http;\nawait h.fetch("https://example.com");\n');
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
 	test("maps operation hooks to the searchHooks capability", async () => {
 		write("plugin.json", manifest({ capabilities: ["storage"] }));
 		write("package.json", JSON.stringify({ version: "1.0.0" }));
@@ -895,6 +939,19 @@ describe("check-plugin", () => {
 		]);
 		expect(report.diagnostics.find((diagnostic) => diagnostic.code === "HOST_METHOD_UNKNOWN")?.severity).toBe("warning");
 		expect(report.ok).toBe(true);
+	});
+
+	test("accepts .test.tsx and .spec.ts files as tests, like the source scanner does", async () => {
+		setup();
+		for (const file of ["src/widget.test.tsx", "src/widget.spec.ts", "index.spec.tsx"]) {
+			write(file, 'test("plugin works", () => undefined);\n');
+
+			const report = await runCheckPlugin({ dir });
+			expect(summary(report), file).toEqual([]);
+			expect(report.errors).toBe(0);
+
+			rmSync(join(dir, file), { force: true });
+		}
 	});
 
 	test("fails on missing tests only in strict mode", async () => {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { MediaRequest } from "../../types";
+import type { ComingSoonItem } from "../../types";
 import { createApi } from "./api";
 import { SkeletonRow } from "./components/feedback";
 import { posterUrl } from "./components/poster-url";
@@ -36,10 +36,10 @@ function ComingSoonCard({
 	openable,
 	onOpen,
 }: {
-	request: MediaRequest;
+	request: ComingSoonItem;
 	messages: Messages;
 	openable: boolean;
-	onOpen: (request: MediaRequest) => void;
+	onOpen: (request: ComingSoonItem) => void;
 }) {
 	const poster = posterUrl(request.posterPath);
 
@@ -74,7 +74,7 @@ export function DashboardComingSoon() {
 	const host = usePluginHost();
 	const messages = getMessages(host.context.locale);
 	const [api] = useState(() => createApi(host));
-	const [items, setItems] = useState<MediaRequest[] | null>(null);
+	const [items, setItems] = useState<ComingSoonItem[] | null>(null);
 	const [hidden, setHidden] = useState(false);
 
 	const load = useCallback(async (): Promise<void> => {
@@ -104,7 +104,7 @@ export function DashboardComingSoon() {
 
 	if (hidden) return null;
 
-	const openRequest = (request: MediaRequest): void => {
+	const openRequest = (request: ComingSoonItem): void => {
 		if (!(request.providerId && request.externalId)) return;
 		host.navigate(detailPageUrl(request.providerId, request.externalId, request.mediaType));
 	};

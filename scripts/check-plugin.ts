@@ -11,7 +11,7 @@
  * exit 0.
  */
 import { readdir, stat } from "node:fs/promises";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import { changelogVersionProblem } from "./lib/check-plugin/changelog";
 import {
 	compareSemver,
@@ -24,7 +24,7 @@ import {
 	sortDiagnostics,
 } from "./lib/check-plugin/common";
 import { checkManifest } from "./lib/check-plugin/manifest";
-import { checkSources, sourceFiles } from "./lib/check-plugin/source";
+import { checkSources, sourceFiles, TEST_FILE_PATTERN } from "./lib/check-plugin/source";
 import { checkUi } from "./lib/check-plugin/ui";
 
 const USAGE = "Usage: bun run check-plugin [--dir <plugin-dir>] [--json] [--strict-tests]";
@@ -251,7 +251,7 @@ function pluginManifestText(pluginDir: string): Promise<string> {
 
 async function checkTests(pluginDir: string, strict: boolean, add: ReturnType<typeof createAdd>): Promise<void> {
 	const files = await sourceFiles(pluginDir, pluginDir);
-	if (files.some((path) => path.endsWith(".test.ts"))) return;
+	if (files.some((path) => TEST_FILE_PATTERN.test(basename(path)))) return;
 
 	add("plugin.json", 1, strict ? "error" : "warning", "TESTS_MISSING", "no *.test.ts found next to the plugin or in its test folder");
 }

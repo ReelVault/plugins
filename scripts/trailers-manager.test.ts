@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { MetadataItem } from "@reelvault/sdk/common";
 import type { ProviderMediaType } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
-import { TrailersManager } from "../plugins/trailers/src/trailers-manager";
+import { TrailersManager, toStorageKey } from "../plugins/trailers/src/trailers-manager";
 
 type Config = ConstructorParameters<typeof TrailersManager>[1];
 
@@ -64,7 +64,7 @@ async function createManager(storage: Record<string, unknown> = {}, requested: s
 		await host.storage.set(key, value);
 	}
 	const manager = new TrailersManager(host, config);
-	return { manager, requested };
+	return { manager, requested, host };
 }
 
 describe("trailers manager", () => {
@@ -89,9 +89,10 @@ describe("trailers manager", () => {
 
 	test("trailers cached before the counts existed are counted once, then kept up to date", async () => {
 		const { manager, requested } = await createManager({
-			trailers_index: ["meta-a", "meta-b"],
 			"trailer_meta_meta-a": { metadataId: "meta-a", mediaType: "movie", trailerKey: "k1" },
 			"trailer_meta_meta-b": { metadataId: "meta-b", mediaType: "tv_show", trailerKey: "k2" },
+			// A remembered "no trailer" answer is not a cached trailer and never counts.
+			"trailer_meta_meta-c": { noTrailer: true, checkedAt: new Date().toISOString() },
 		});
 
 		expect(await manager.getStats()).toEqual({ cachedCount: 2, moviesCount: 1, showsCount: 1 });
@@ -100,5 +101,42 @@ describe("trailers manager", () => {
 
 		expect(await manager.getStats()).toEqual({ cachedCount: 3, moviesCount: 2, showsCount: 1 });
 		expect(requested).toEqual(["/3/movie/7/videos"]);
+	});
+
+	test("stats stay correct past the number of trailers that overflowed the old single index value", async () => {
+		const seeded: Record<string, unknown> = {};
+		for (let index = 0; index < 2_000; index += 1) {
+			seeded[`trailer_meta_meta-${index}`] = { metadataId: `meta-${index}`, mediaType: "movie", trailerKey: `k${index}` };
+		}
+		const { manager, host } = await createManager(seeded);
+
+		const stats = await manager.getStats();
+		expect(stats).toEqual({ cachedCount: 2_000, moviesCount: 2_000, showsCount: 0 });
+
+		// A newly discovered trailer increments the totals without any growing index value.
+		await host.storage.delete("trailer_meta_meta-3");
+		await manager.getTrailer("meta-3");
+		expect(await manager.getStats()).toEqual({ cachedCount: 2_001, moviesCount: 2_001, showsCount: 0 });
+	});
+
+	test("long titles that share the truncated key prefix get different cache keys", async () => {
+		const sharedPrefix = "a".repeat(90);
+		const firstTitle = `${sharedPrefix} first ending`;
+		const secondTitle = `${sharedPrefix} second ending`;
+
+		expect(toStorageKey("trailer_title", firstTitle)).not.toBe(toStorageKey("trailer_title", secondTitle));
+		expect(toStorageKey("trailer_title", firstTitle)).toBe(toStorageKey("trailer_title", firstTitle));
+		expect(toStorageKey("trailer_title", firstTitle).length).toBeLessThanOrEqual(100);
+		// Keys that fit were never truncated and keep their existing form.
+		expect(toStorageKey("trailer_meta", "meta-1")).toBe("trailer_meta_meta-1");
+
+		const { manager, requested, host } = await createManager();
+		expect(await manager.getTrailer(undefined, { title: firstTitle })).toBeNull();
+		expect(await manager.getTrailer(undefined, { title: secondTitle })).toBeNull();
+
+		// Each distinct title was searched (primary + fallback) and remembered
+		// under its own key instead of sharing one truncated entry.
+		expect(requested.filter((path) => path.startsWith("/3/search/"))).toHaveLength(4);
+		expect(await host.storage.list("trailer_title_")).toHaveLength(2);
 	});
 });

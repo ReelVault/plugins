@@ -3,8 +3,9 @@ import type { TrailersConfig } from "../config";
 import type { TrailerInfo, TrailersStats } from "../types";
 import { TmdbTrailersClient } from "./tmdb-trailers.client";
 
-const INDEX_KEY = "trailers_index";
 const COUNTS_KEY = "trailers_counts";
+/** Storage keys cannot exceed this length; longer raw keys keep a hash of the full input instead of colliding after truncation. */
+const MAX_STORAGE_KEY_LENGTH = 100;
 
 /** How long a title without a trailer is remembered before TMDB is asked again. */
 export const NO_TRAILER_TTL_MS = 24 * 60 * 60_000;
@@ -14,26 +15,48 @@ interface NoTrailerEntry {
 	checkedAt: string;
 }
 
-/** Cached trailers per media type. Updated on every write, so the stats never scan the cache. */
+/**
+ * Cached trailers per media type plus their total. Updated on every write, so
+ * the stats never scan the cache; `cachedCount` also marks the current shape --
+ * counts stored before it existed are recomputed once from the cached records.
+ */
 export interface TrailerCounts {
 	moviesCount: number;
 	showsCount: number;
+	cachedCount: number;
 }
 
-function toStorageKey(prefix: string, rawKey: string): string {
+/**
+ * The storage key for a cache entry. Keys that fit keep their plain form (so
+ * entries cached by earlier versions stay reachable); a longer key is cut to
+ * the limit with a short hash of the full unsliced key appended, so two long
+ * titles sharing the visible prefix never share one cache entry.
+ */
+export function toStorageKey(prefix: string, rawKey: string): string {
 	const sanitized = rawKey
 		.trim()
 		.toLowerCase()
 		.replace(/[^A-Za-z0-9._-]/g, "_");
-	return `${prefix}_${sanitized}`.slice(0, 100);
+	const key = `${prefix}_${sanitized}`;
+	if (key.length <= MAX_STORAGE_KEY_LENGTH) return key;
+
+	const hash = shortHash(key);
+	return `${key.slice(0, MAX_STORAGE_KEY_LENGTH - hash.length - 1)}_${hash}`;
+}
+
+/** FNV-1a over the full key text: 8 hex chars that differ when the truncated tail differs. */
+function shortHash(value: string): string {
+	let hash = 0x811c9dc5;
+	for (let index = 0; index < value.length; index += 1) {
+		hash ^= value.charCodeAt(index);
+		hash = Math.imul(hash, 0x01000193) >>> 0;
+	}
+
+	return hash.toString(16).padStart(8, "0");
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isStringArray(value: unknown): value is string[] {
-	return Array.isArray(value) && value.every((item: unknown) => typeof item === "string");
 }
 
 function isTrailerInfo(value: unknown): value is TrailerInfo {
@@ -45,7 +68,12 @@ function isNoTrailerEntry(value: unknown): value is NoTrailerEntry {
 }
 
 function isTrailerCounts(value: unknown): value is TrailerCounts {
-	return isRecord(value) && typeof value.moviesCount === "number" && typeof value.showsCount === "number";
+	return (
+		isRecord(value) &&
+		typeof value.moviesCount === "number" &&
+		typeof value.showsCount === "number" &&
+		typeof value.cachedCount === "number"
+	);
 }
 
 /** True while a remembered "no trailer" answer is younger than NO_TRAILER_TTL_MS. */
@@ -56,10 +84,10 @@ export function isFreshNoTrailerEntry(value: unknown, now = Date.now()): boolean
 	return Number.isFinite(checkedAt) && now - checkedAt < NO_TRAILER_TTL_MS;
 }
 
-/** The counts with one more trailer of the given media type. */
+/** The counts with one more cached trailer of the given media type. */
 export function countTrailer(counts: TrailerCounts, mediaType: TrailerInfo["mediaType"]): TrailerCounts {
-	if (mediaType === "movie") return { ...counts, moviesCount: counts.moviesCount + 1 };
-	return { ...counts, showsCount: counts.showsCount + 1 };
+	if (mediaType === "movie") return { ...counts, moviesCount: counts.moviesCount + 1, cachedCount: counts.cachedCount + 1 };
+	return { ...counts, showsCount: counts.showsCount + 1, cachedCount: counts.cachedCount + 1 };
 }
 
 function firstNonEmpty(...values: Array<string | undefined>): string {
@@ -158,10 +186,17 @@ export class TrailersManager {
 			cachedAt: new Date().toISOString(),
 		};
 
-		// 5. Store in persistent storage
-		await this.host.storage.set(cacheKey, trailerInfo);
+		// 5. Store in persistent storage. Only metadata-keyed trailers are counted
+		// in the stats (as before), and a rewrite of an already counted entry is
+		// not counted twice; the counts are read before the write, so a one-time
+		// recount from the cache never includes the new entry twice.
 		if (metadataId) {
-			await this.addToIndex(metadataId, mediaType);
+			const alreadyCached = isTrailerInfo(await this.host.storage.get(cacheKey));
+			const counts = alreadyCached ? null : await this.readCounts();
+			await this.host.storage.set(cacheKey, trailerInfo);
+			if (counts) await this.host.storage.set(COUNTS_KEY, countTrailer(counts, mediaType));
+		} else {
+			await this.host.storage.set(cacheKey, trailerInfo);
 		}
 
 		return trailerInfo;
@@ -220,47 +255,32 @@ export class TrailersManager {
 	 * Returns statistics of cached trailers.
 	 */
 	async getStats(): Promise<TrailersStats> {
-		const index = await this.readIndex();
-		const counts = await this.readCounts(index);
+		const counts = await this.readCounts();
 
 		return {
-			cachedCount: index.length,
+			cachedCount: counts.cachedCount,
 			moviesCount: counts.moviesCount,
 			showsCount: counts.showsCount,
 		};
 	}
 
-	private async readIndex(): Promise<string[]> {
-		const storedIndex = await this.host.storage.get(INDEX_KEY);
-		return isStringArray(storedIndex) ? storedIndex : [];
-	}
-
 	/**
-	 * The stored counts. When they are missing (trailers cached before they existed), they are counted
-	 * once from the cached records of the index and stored.
+	 * The stored counts. When they are missing or predate `cachedCount` (trailers
+	 * cached by earlier versions), they are counted once from the cached records
+	 * -- listed by key prefix, so no single stored value grows with the cache --
+	 * and stored. Remembered "no trailer" answers under the same prefix are not
+	 * trailers and do not count.
 	 */
-	private async readCounts(index: string[]): Promise<TrailerCounts> {
+	private async readCounts(): Promise<TrailerCounts> {
 		const stored = await this.host.storage.get(COUNTS_KEY);
 		if (isTrailerCounts(stored)) return stored;
 
-		let counts: TrailerCounts = { moviesCount: 0, showsCount: 0 };
-		for (const id of index) {
-			const storedItem = await this.host.storage.get(toStorageKey("trailer_meta", id));
-			const item = isTrailerInfo(storedItem) ? storedItem : null;
-			if (item) counts = countTrailer(counts, item.mediaType);
+		let counts: TrailerCounts = { moviesCount: 0, showsCount: 0, cachedCount: 0 };
+		for (const key of await this.host.storage.list("trailer_meta_")) {
+			const item = await this.host.storage.get(key);
+			if (isTrailerInfo(item)) counts = countTrailer(counts, item.mediaType);
 		}
 		await this.host.storage.set(COUNTS_KEY, counts);
 		return counts;
-	}
-
-	private async addToIndex(metadataId: string, mediaType: TrailerInfo["mediaType"]): Promise<void> {
-		const index = await this.readIndex();
-		if (index.includes(metadataId)) return;
-
-		// The counts are read before the new id is indexed, so a one-time count never includes it twice.
-		const counts = await this.readCounts(index);
-		index.push(metadataId);
-		await this.host.storage.set(INDEX_KEY, index);
-		await this.host.storage.set(COUNTS_KEY, countTrailer(counts, mediaType));
 	}
 }

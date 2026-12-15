@@ -58,10 +58,27 @@ export interface RequestsSummary {
 	rejected: number;
 }
 
+/**
+ * One shelf entry of the dashboard "coming soon" section. Deliberately only
+ * what the shelf renders and links with: requester identity and private
+ * fields (notes, overview, internal ids) never leave the plugin per caller,
+ * because the section shows every user's requests to any signed-in caller.
+ */
+export interface ComingSoonItem {
+	id: string;
+	title: string;
+	mediaType: ProviderMediaType;
+	year?: number;
+	providerId?: string;
+	externalId?: string;
+	posterPath?: string;
+	status: MediaRequestStatus;
+}
+
 /** Payload of the dashboard "coming soon" section: gated by plugin config. */
 export interface ComingSoonResponse {
 	enabled: boolean;
-	items: MediaRequest[];
+	items: ComingSoonItem[];
 }
 
 /** Request/library state of a discoverable title, surfaced as a UI badge. */

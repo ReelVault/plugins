@@ -2,12 +2,21 @@ import type { PluginHost, ProviderMediaType } from "@reelvault/sdk/plugin";
 import type { MediaRequestsConfig } from "../config";
 import type { CreateMediaRequestInput, MediaRequest, MediaRequestStatus, MediaRequestUser, RequestsSummary } from "../types";
 
-const STORAGE_KEY_REQUESTS = "requests_list";
+/** One key per request, so no single stored value grows with the number of requests. */
+const REQUEST_KEY_PREFIX = "media_request_";
+/** The ids of every stored request. It is one value, so it is capped at MAX_STORED_REQUESTS. */
+const INDEX_KEY = "media_requests_index";
+/** Where earlier versions kept every request in one value; moved to per-request keys on first use. */
+const LEGACY_LIST_KEY = "requests_list";
+/** ~1500 request ids stay under the 64 KiB value limit of the index. */
+const MAX_STORED_REQUESTS = 1_500;
+/** Requests read per round of storage calls. */
+const READ_BATCH_SIZE = 20;
 
 /** The request surface the manager needs: keyed storage, notifications and the logger. */
 export type RequestsHost = Pick<PluginHost, "storage" | "notifications" | "logger">;
 
-/** The request conflicts with the active-request limit or an existing request. */
+/** The request conflicts with the active-request limit, an existing request, or the storage cap. */
 export class RequestConflictError extends Error {}
 
 /** The request id does not match any stored request. */
@@ -19,6 +28,9 @@ export class RequestPermissionError extends Error {}
 export class RequestsManager {
 	private readonly host: RequestsHost;
 	private readonly config: MediaRequestsConfig;
+	private migration?: Promise<void>;
+	/** Writes run one after another, so the limit and dedup checks run against the state they change. */
+	private writeQueue: Promise<unknown> = Promise.resolve();
 
 	constructor(host: RequestsHost, config: MediaRequestsConfig) {
 		this.host = host;
@@ -26,13 +38,12 @@ export class RequestsManager {
 	}
 
 	async getAllRequests(): Promise<MediaRequest[]> {
-		const stored = await this.host.storage.get(STORAGE_KEY_REQUESTS);
-		return isMediaRequestArray(stored) ? stored : [];
+		return await this.readRequests(await this.readIndex());
 	}
 
 	async getRequestById(id: string): Promise<MediaRequest | null> {
-		const all = await this.getAllRequests();
-		return all.find((r) => r.id === id) ?? null;
+		await this.ensureMigrated();
+		return (await this.readRequest(id)) ?? null;
 	}
 
 	async listRequests(filters?: {
@@ -61,13 +72,14 @@ export class RequestsManager {
 	}
 
 	async createRequest(input: CreateMediaRequestInput, user: MediaRequestUser): Promise<MediaRequest> {
-		let created: MediaRequest | undefined;
+		const created = await this.serialize(async () => {
+			await this.ensureMigrated();
+			const ids = await this.readIndex();
+			if (ids.length >= MAX_STORED_REQUESTS) {
+				throw new RequestConflictError(`Request storage is full (${MAX_STORED_REQUESTS} requests). Delete old requests first.`);
+			}
 
-		// Atomic read-modify-write: the limit check, dedup and the insert all run
-		// under the host's per-key lock, so a background availability pass can no
-		// longer clobber a submit made at the same moment.
-		await this.host.storage.update(STORAGE_KEY_REQUESTS, (current) => {
-			const all = isMediaRequestArray(current) ? current : [];
+			const all = await this.readRequests(ids);
 
 			// Limit check for non-admin
 			const userActiveCount = all.filter(
@@ -97,7 +109,7 @@ export class RequestsManager {
 			}
 
 			const now = new Date().toISOString();
-			created = {
+			const request: MediaRequest = {
 				id: crypto.randomUUID(),
 				title: input.title.trim(),
 				mediaType: input.mediaType,
@@ -119,51 +131,46 @@ export class RequestsManager {
 				updatedAt: now,
 			};
 
-			all.push(created);
-			return all;
+			await this.host.storage.set(this.requestKey(request.id), request);
+			await this.host.storage.update(INDEX_KEY, (current) => appendId(current, request.id));
+
+			return request;
 		});
 
-		if (!created) throw new Error("Request submission did not persist.");
-
-		const newRequest = created;
-
 		this.host.logger.info("New media request submitted", {
-			id: newRequest.id,
-			title: newRequest.title,
-			status: newRequest.status,
+			id: created.id,
+			title: created.title,
+			status: created.status,
 			userId: user.userId,
 		});
 
-		return newRequest;
+		return created;
 	}
 
 	async updateRequestStatus(id: string, status: MediaRequestStatus, notes?: string): Promise<MediaRequest> {
-		let updated: MediaRequest | undefined;
+		const req = await this.serialize(async () => {
+			await this.ensureMigrated();
+			const stored = await this.host.storage.update(this.requestKey(id), (current) => {
+				if (!isMediaRequest(current)) {
+					throw new RequestNotFoundError(`Request with ID ${id} not found.`);
+				}
 
-		await this.host.storage.update(STORAGE_KEY_REQUESTS, (current) => {
-			const all = isMediaRequestArray(current) ? current : [];
-			const req = all.find((r) => r.id === id);
-			if (!req) {
+				const updatedAt = new Date().toISOString();
+				return {
+					...current,
+					status,
+					updatedAt,
+					...(notes !== undefined ? { notes: notes === "" ? undefined : notes } : {}),
+					...(status === "available" ? { availableAt: updatedAt } : { availableAt: undefined, matchedMetadataId: undefined }),
+				};
+			});
+
+			if (!isMediaRequest(stored)) {
 				throw new RequestNotFoundError(`Request with ID ${id} not found.`);
 			}
 
-			req.status = status;
-			req.updatedAt = new Date().toISOString();
-			if (notes !== undefined) req.notes = notes === "" ? undefined : notes;
-			if (status === "available") {
-				req.availableAt = req.updatedAt;
-			} else {
-				req.availableAt = undefined;
-				req.matchedMetadataId = undefined;
-			}
-
-			updated = req;
-
-			return all;
+			return stored;
 		});
-
-		if (!updated) throw new Error(`Request status update for ${id} did not persist.`);
-		const req = updated;
 
 		this.host.logger.info("Media request status updated", {
 			id,
@@ -175,45 +182,39 @@ export class RequestsManager {
 	}
 
 	async deleteRequest(id: string, requesterUserId?: string, isAdmin = false): Promise<void> {
-		let deletedTitle: string | undefined;
-
-		await this.host.storage.update(STORAGE_KEY_REQUESTS, (current) => {
-			const all = isMediaRequestArray(current) ? current : [];
-			const index = all.findIndex((r) => r.id === id);
-			const req = all[index];
-			if (!req) {
+		const deletedTitle = await this.serialize(async () => {
+			await this.ensureMigrated();
+			const request = await this.readRequest(id);
+			if (!request) {
 				throw new RequestNotFoundError(`Request with ID ${id} not found.`);
 			}
-			if (!isAdmin && requesterUserId && req.requestedBy.userId !== requesterUserId) {
+			if (!isAdmin && requesterUserId && request.requestedBy.userId !== requesterUserId) {
 				throw new RequestPermissionError("You do not have permission to delete this request.");
 			}
 
-			deletedTitle = req.title;
-			all.splice(index, 1);
+			await this.host.storage.delete(this.requestKey(id));
+			await this.host.storage.update(INDEX_KEY, (current) => removeIds(current, [id]));
 
-			return all;
+			return request.title;
 		});
 
 		this.host.logger.info("Media request deleted", { id, title: deletedTitle });
 	}
 
 	async markAsAvailable(request: MediaRequest, metadataId?: string): Promise<void> {
-		let fulfilled: MediaRequest | undefined;
+		const fulfilled = await this.serialize(async () => {
+			await this.ensureMigrated();
+			let outcome: MediaRequest | undefined;
+			await this.host.storage.update(this.requestKey(request.id), (current) => {
+				if (!isMediaRequest(current) || current.status === "available") return current;
 
-		await this.host.storage.update(STORAGE_KEY_REQUESTS, (current) => {
-			const all = isMediaRequestArray(current) ? current : [];
-			const req = all.find((r) => r.id === request.id);
-			if (!req) return all;
+				const availableAt = new Date().toISOString();
+				outcome = { ...current, status: "available", availableAt, updatedAt: availableAt, matchedMetadataId: metadataId };
 
-			if (req.status === "available") return all; // already marked
+				return outcome;
+			});
 
-			req.status = "available";
-			req.availableAt = new Date().toISOString();
-			req.updatedAt = req.availableAt;
-			req.matchedMetadataId = metadataId;
-			fulfilled = req;
-
-			return all;
+			return outcome;
 		});
 
 		if (!fulfilled) return;
@@ -267,8 +268,97 @@ export class RequestsManager {
 			rejected: scoped.filter((r) => r.status === "rejected").length,
 		};
 	}
+
+	private async serialize<T>(operation: () => Promise<T>): Promise<T> {
+		const previous = this.writeQueue;
+		const finished = Promise.withResolvers<void>();
+		this.writeQueue = finished.promise;
+		try {
+			await previous;
+
+			return await operation();
+		} finally {
+			finished.resolve();
+		}
+	}
+
+	private requestKey(id: string): string {
+		return `${REQUEST_KEY_PREFIX}${id}`;
+	}
+
+	private async readRequest(id: string): Promise<MediaRequest | undefined> {
+		const stored = await this.host.storage.get(this.requestKey(id));
+
+		return isMediaRequest(stored) ? stored : undefined;
+	}
+
+	private async readRequests(ids: readonly string[]): Promise<MediaRequest[]> {
+		const requests: MediaRequest[] = [];
+		for (let start = 0; start < ids.length; start += READ_BATCH_SIZE) {
+			const batch = await Promise.all(ids.slice(start, start + READ_BATCH_SIZE).map((id) => this.readRequest(id)));
+			for (const request of batch) {
+				if (request) requests.push(request);
+			}
+		}
+
+		return requests;
+	}
+
+	private async readIndex(): Promise<string[]> {
+		await this.ensureMigrated();
+		const stored = await this.host.storage.get(INDEX_KEY);
+
+		return isStringArray(stored) ? stored : [];
+	}
+
+	/** Moves requests kept by earlier versions into per-request keys once. Every caller shares that run, so no write can interleave with it. */
+	private ensureMigrated(): Promise<void> {
+		this.migration ??= this.migrateLegacyList();
+
+		return this.migration;
+	}
+
+	/** Each step can run again, so an interrupted move is safe. A failed run is retried by the next caller. */
+	private async migrateLegacyList(): Promise<void> {
+		try {
+			const legacy = await this.host.storage.get(LEGACY_LIST_KEY);
+			if (!isMediaRequestArray(legacy)) return;
+
+			for (const request of legacy) await this.host.storage.set(this.requestKey(request.id), request);
+			const legacyIds = legacy.map((request) => request.id);
+			await this.host.storage.update(INDEX_KEY, (current) => mergeIds(current, legacyIds));
+			await this.host.storage.delete(LEGACY_LIST_KEY);
+		} catch (error) {
+			this.migration = undefined;
+			throw error;
+		}
+	}
+}
+
+function isMediaRequest(value: unknown): value is MediaRequest {
+	return typeof value === "object" && value !== null && "id" in value && typeof value.id === "string";
 }
 
 function isMediaRequestArray(value: unknown): value is MediaRequest[] {
-	return Array.isArray(value);
+	return Array.isArray(value) && value.every((item) => isMediaRequest(item));
+}
+
+function isStringArray(value: unknown): value is string[] {
+	return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function appendId(current: unknown, id: string): string[] {
+	const ids = isStringArray(current) ? current : [];
+
+	return ids.includes(id) ? ids : [...ids, id];
+}
+
+function mergeIds(current: unknown, added: readonly string[]): string[] {
+	return [...new Set([...(isStringArray(current) ? current : []), ...added])];
+}
+
+function removeIds(current: unknown, removed: readonly string[]): string[] {
+	const drop = new Set(removed);
+
+	return (isStringArray(current) ? current : []).filter((id) => !drop.has(id));
 }
