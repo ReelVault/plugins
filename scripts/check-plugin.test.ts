@@ -193,6 +193,186 @@ describe("check-plugin", () => {
 		expect(summary(accepted)).toEqual([[...TESTS_MISSING]]);
 	});
 
+	test("requires httpPublicRoute, not httpRoute, for a public route", async () => {
+		write("plugin.json", manifest({ capabilities: ["httpRoute"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", 'await host.routes.register({ method: "POST", path: "/hook", access: "public", handler: async () => ({}) });\n');
+
+		const rejected = await runCheckPlugin({ dir });
+		expect(summary(rejected)).toEqual([
+			["HOST_CAPABILITY_UNDECLARED", "host.routes.register requires capability 'httpPublicRoute' which is not declared in plugin.json"],
+			[...TESTS_MISSING],
+		]);
+
+		// The host grants exactly one route capability per registration, so the public grant alone suffices.
+		write("plugin.json", manifest({ capabilities: ["httpPublicRoute"] }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		// The `route({...})` wrapper form is a public registration too.
+		write("plugin.json", manifest({ capabilities: ["httpRoute"] }));
+		write(
+			"index.ts",
+			'await host.routes.register(route({ method: "POST", path: "/hook", access: "public", handler: async () => ({}) }));\n',
+		);
+		const wrapped = await runCheckPlugin({ dir });
+		expect(summary(wrapped)).toContainEqual([
+			"HOST_CAPABILITY_UNDECLARED",
+			"host.routes.register requires capability 'httpPublicRoute' which is not declared in plugin.json",
+		]);
+	});
+
+	test("requires httpRoute for a non-public route and ignores access nested in the handler", async () => {
+		write("plugin.json", manifest({ capabilities: ["httpPublicRoute"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write(
+			"index.ts",
+			'await host.routes.register({ method: "GET", path: "/status", access: "user", handler: async () => ({ access: "public" }) });\n',
+		);
+
+		const rejected = await runCheckPlugin({ dir });
+		expect(summary(rejected)).toEqual([
+			["HOST_CAPABILITY_UNDECLARED", "host.routes.register requires capability 'httpRoute' which is not declared in plugin.json"],
+			[...TESTS_MISSING],
+		]);
+
+		write("plugin.json", manifest({ capabilities: ["httpRoute"] }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
+	test("maps every hook to eventHandler, including the auth and admin hooks", async () => {
+		const hooks = [
+			"beforeArtifactCreate",
+			"beforeMediaRecognition",
+			"beforeMetadataSave",
+			"beforeUserRegister",
+			"beforeUserLogin",
+			"beforeUserCreate",
+			"beforeProfileCreate",
+			"beforeStreamInit",
+			"beforeSeek",
+			"beforeDownloadQueue",
+			"beforeNotificationCreate",
+			"beforeLibraryCreate",
+			"beforeSettingsUpdate",
+		] as const;
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+
+		for (const hook of hooks) {
+			write("index.ts", `host.hooks.${hook}(() => undefined);\n`);
+
+			const rejected = await runCheckPlugin({ dir });
+			expect(summary(rejected)).toEqual([
+				["HOST_CAPABILITY_UNDECLARED", `host.hooks.${hook} requires capability 'eventHandler' which is not declared in plugin.json`],
+				[...TESTS_MISSING],
+			]);
+		}
+
+		write("plugin.json", manifest({ capabilities: ["eventHandler"] }));
+		write("index.ts", "host.hooks.beforeUserLogin(() => undefined);\nhost.hooks.beforeSettingsUpdate(() => undefined);\n");
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
+	test("requires metadataRead for host.metadata.list", async () => {
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", "await host.metadata.list({ limit: 1 });\n");
+
+		const rejected = await runCheckPlugin({ dir });
+		expect(summary(rejected)).toEqual([
+			["HOST_CAPABILITY_UNDECLARED", "host.metadata.list requires capability 'metadataRead' which is not declared in plugin.json"],
+			[...TESTS_MISSING],
+		]);
+
+		write("plugin.json", manifest({ capabilities: ["metadataRead"] }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
+	test("requires profilePolicy for host.profilePolicies", async () => {
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write(
+			"index.ts",
+			'host.profilePolicies.defineRule({ key: "quota", type: "boolean", default: true });\nawait host.profilePolicies.getForProfile("profile-1");\n',
+		);
+
+		const rejected = await runCheckPlugin({ dir });
+		expect(summary(rejected)).toEqual([
+			[
+				"HOST_CAPABILITY_UNDECLARED",
+				"host.profilePolicies.defineRule requires capability 'profilePolicy' which is not declared in plugin.json",
+			],
+			[
+				"HOST_CAPABILITY_UNDECLARED",
+				"host.profilePolicies.getForProfile requires capability 'profilePolicy' which is not declared in plugin.json",
+			],
+			[...TESTS_MISSING],
+		]);
+
+		write("plugin.json", manifest({ capabilities: ["profilePolicy"] }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
+	test("requires historyRead for the optional host.history slot", async () => {
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write("index.ts", "await host.history?.read({});\nawait host.history?.stats({});\n");
+
+		const rejected = await runCheckPlugin({ dir });
+		expect(summary(rejected)).toEqual([
+			["HOST_CAPABILITY_UNDECLARED", "host.history.read requires capability 'historyRead' which is not declared in plugin.json"],
+			["HOST_CAPABILITY_UNDECLARED", "host.history.stats requires capability 'historyRead' which is not declared in plugin.json"],
+			[...TESTS_MISSING],
+		]);
+
+		write("plugin.json", manifest({ capabilities: ["historyRead"] }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
+	test("requires pluginService for host.services, including generic calls", async () => {
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write(
+			"index.ts",
+			'host.services.provide({ id: "org.example.probe", version: "1.0.0" }, { ping: () => "pong" });\n' +
+				'host.services.get<Probe>("org.example.probe");\n' +
+				'const resolved = host.services.require("org.example.probe");\n' +
+				"host.services.list();\n",
+		);
+
+		const rejected = await runCheckPlugin({ dir });
+		expect(summary(rejected)).toEqual([
+			["HOST_CAPABILITY_UNDECLARED", "host.services.provide requires capability 'pluginService' which is not declared in plugin.json"],
+			["HOST_CAPABILITY_UNDECLARED", "host.services.get requires capability 'pluginService' which is not declared in plugin.json"],
+			["HOST_CAPABILITY_UNDECLARED", "host.services.require requires capability 'pluginService' which is not declared in plugin.json"],
+			["HOST_CAPABILITY_UNDECLARED", "host.services.list requires capability 'pluginService' which is not declared in plugin.json"],
+			[...TESTS_MISSING],
+		]);
+
+		write("plugin.json", manifest({ capabilities: ["pluginService"] }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
+	test("requires realtimeRooms for realtime rooms and eventHandler for broadcasts", async () => {
+		write("plugin.json", manifest({ capabilities: ["eventHandler"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		write(
+			"index.ts",
+			'host.realtime.rooms.open("room-1");\nhost.realtime.rooms.get("room-1");\nhost.realtime.rooms.list();\nhost.realtime.broadcast("ready", {});\n',
+		);
+
+		const rejected = await runCheckPlugin({ dir });
+		expect(summary(rejected)).toEqual([
+			["HOST_CAPABILITY_UNDECLARED", "host.realtime.rooms.open requires capability 'realtimeRooms' which is not declared in plugin.json"],
+			["HOST_CAPABILITY_UNDECLARED", "host.realtime.rooms.get requires capability 'realtimeRooms' which is not declared in plugin.json"],
+			["HOST_CAPABILITY_UNDECLARED", "host.realtime.rooms.list requires capability 'realtimeRooms' which is not declared in plugin.json"],
+			[...TESTS_MISSING],
+		]);
+
+		write("plugin.json", manifest({ capabilities: ["realtimeRooms", "eventHandler"] }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
 	test("rejects a capability outside the SDK vocabulary", async () => {
 		write("plugin.json", manifest({ capabilities: ["telepathy"] }));
 		write("package.json", JSON.stringify({ version: "1.0.0" }));

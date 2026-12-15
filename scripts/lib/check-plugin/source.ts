@@ -15,7 +15,8 @@ const HOST_CAPABILITIES: Readonly<Record<string, Readonly<Record<string, string>
 		registerAnalyzer: "mediaAnalyzer",
 	},
 	mediaWrite: { move: "mediaWrite", rename: "mediaWrite", delete: "mediaWrite" },
-	metadata: { get: "metadataRead", findByExternalId: "metadataRead", findManyByExternalIds: "metadataRead" },
+	metadata: { get: "metadataRead", list: "metadataRead", findByExternalId: "metadataRead", findManyByExternalIds: "metadataRead" },
+	history: { read: "historyRead", stats: "historyRead" },
 	metadataWrite: { update: "metadataWrite", setUserRating: "metadataWrite", setTags: "metadataWrite", setWatched: "metadataWrite" },
 	artifacts: { list: "artifactsRead", write: "artifactsWrite", deleteByKind: "artifactsWrite" },
 	ffmpeg: { runAnalyse: "ffmpegRun", extractFrame: "ffmpegRun", extractSprite: "ffmpegRun" },
@@ -32,7 +33,10 @@ const HOST_CAPABILITIES: Readonly<Record<string, Readonly<Record<string, string>
 	subtitles: { register: "subtitleProvider" },
 	jobs: { register: "jobs", enqueue: "jobs", enqueueMany: "jobs" },
 	tasks: { register: "jobs" },
-	routes: { register: "httpRoute" },
+	// Sentinel resolved per call site: `access: "public"` needs `httpPublicRoute`, any other (or unstated) access needs `httpRoute`.
+	routes: { register: "route" },
+	profilePolicies: { defineRule: "profilePolicy", getForProfile: "profilePolicy" },
+	services: { provide: "pluginService", get: "pluginService", require: "pluginService", list: "pluginService" },
 	storage: {
 		get: "storage",
 		set: "storage",
@@ -46,7 +50,21 @@ const HOST_CAPABILITIES: Readonly<Record<string, Readonly<Record<string, string>
 	http: { fetch: "httpFetch" },
 	markers: { list: "markers", set: "markers", clear: "markers" },
 	events: { on: "eventHandler" },
-	hooks: { beforeArtifactCreate: "eventHandler", beforeMediaRecognition: "eventHandler", beforeMetadataSave: "eventHandler" },
+	hooks: {
+		beforeArtifactCreate: "eventHandler",
+		beforeMediaRecognition: "eventHandler",
+		beforeMetadataSave: "eventHandler",
+		beforeUserRegister: "eventHandler",
+		beforeUserLogin: "eventHandler",
+		beforeUserCreate: "eventHandler",
+		beforeProfileCreate: "eventHandler",
+		beforeStreamInit: "eventHandler",
+		beforeSeek: "eventHandler",
+		beforeDownloadQueue: "eventHandler",
+		beforeNotificationCreate: "eventHandler",
+		beforeLibraryCreate: "eventHandler",
+		beforeSettingsUpdate: "eventHandler",
+	},
 	operations: { before: "operation", after: "operation", around: "operation" },
 	access: { register: "accessPolicy" },
 	authProviders: { register: "authProvider" },
@@ -54,6 +72,7 @@ const HOST_CAPABILITIES: Readonly<Record<string, Readonly<Record<string, string>
 	notifications: { create: "notification", createForAdmins: "notification" },
 	notificationChannels: { register: "notificationChannel" },
 	realtime: { broadcast: "eventHandler", sendToUser: "eventHandler", sendToProfile: "eventHandler", sendToSession: "eventHandler" },
+	"realtime.rooms": { open: "realtimeRooms", get: "realtimeRooms", list: "realtimeRooms" },
 };
 
 /** Hard bounds: analysis of one plugin's sources must stay small and deterministic. */
@@ -93,6 +112,8 @@ interface HostCall {
 	readonly namespace: string;
 	readonly method: string;
 	readonly operationId: string | undefined;
+	/** Literal `access` of an inline route object; undefined when unstated or not a literal. */
+	readonly routeAccess: string | undefined;
 }
 
 export async function checkSources(pluginDir: string, capabilities: readonly string[], add: AddDiagnostic): Promise<void> {
@@ -334,16 +355,97 @@ function isModuleSpecifier(tokens: TokenList, index: number): boolean {
 }
 
 function hostCall(tokens: TokenList, index: number): HostCall | undefined {
-	if (!(isName(tokens[index], "host") && isPunctuation(tokens[index + 1], "."))) return undefined;
-	if (!(isPunctuation(tokens[index + 3], ".") && isPunctuation(tokens[index + 5], "("))) return undefined;
-	const namespace = tokens[index + 2];
-	const method = tokens[index + 4];
-	if (namespace?.kind !== "name" || method?.kind !== "name") return undefined;
+	if (!isName(tokens[index], "host")) return undefined;
 
-	const firstArgument = tokens[index + 6];
-	const operationId = namespace.text === "operations" && firstArgument?.kind === "string" ? firstArgument.value : undefined;
+	const first = readHostSegment(tokens, index + 1);
+	const second = first === undefined ? undefined : readHostSegment(tokens, first.next);
+	if (first === undefined || second === undefined) return undefined;
 
-	return { namespace: namespace.text, method: method.text, operationId };
+	let namespace = first.name;
+	let method = second.name;
+	let cursor = second.next;
+	// `host.realtime.rooms.<method>(` is the one three-segment host namespace.
+	const third = readHostSegment(tokens, cursor);
+	if (third !== undefined) {
+		namespace = `${first.name}.${second.name}`;
+		method = third.name;
+		cursor = third.next;
+	}
+	cursor = skipTypeArguments(tokens, cursor);
+	if (!isPunctuation(tokens[cursor], "(")) return undefined;
+
+	const firstArgument = tokens[cursor + 1];
+	const operationId = namespace === "operations" && firstArgument?.kind === "string" ? firstArgument.value : undefined;
+	const routeAccess = namespace === "routes" && method === "register" ? routeAccessValue(tokens, cursor) : undefined;
+
+	return { namespace, method, operationId, routeAccess };
+}
+
+/** One `.name` segment, allowing the `?.` / `!.` separators optional host slots are called through. */
+function readHostSegment(tokens: TokenList, cursor: number): { readonly name: string; readonly next: number } | undefined {
+	let index = cursor;
+	while (isPunctuation(tokens[index], "?") || isPunctuation(tokens[index], "!")) index += 1;
+	if (!isPunctuation(tokens[index], ".")) return undefined;
+	const name = tokens[index + 1];
+	if (name?.kind !== "name") return undefined;
+
+	return { name: name.text, next: index + 2 };
+}
+
+/** Skips a `<...>` type-argument list after the method name (`host.services.get<T>(...)`); returns the cursor unchanged otherwise. */
+function skipTypeArguments(tokens: TokenList, cursor: number): number {
+	if (!isPunctuation(tokens[cursor], "<")) return cursor;
+	let depth = 0;
+	for (let index = cursor; index < tokens.length; index += 1) {
+		if (isPunctuation(tokens[index], "=") && isPunctuation(tokens[index + 1], ">")) {
+			index += 1;
+			continue;
+		}
+		if (isPunctuation(tokens[index], "<")) depth += 1;
+		else if (isPunctuation(tokens[index], ">")) {
+			depth -= 1;
+			if (depth === 0) return index + 1;
+		}
+	}
+
+	return tokens.length;
+}
+
+/**
+ * The literal `access` value of the route object passed to `host.routes.register(`.
+ * Only a direct property of that object counts (brace depth 1, so a `route({...})`
+ * wrapper qualifies but a handler body or schema never does); a computed or
+ * variable access reads as undefined and falls back to the ordinary route grant.
+ */
+function routeAccessValue(tokens: TokenList, openIndex: number): string | undefined {
+	let braces = 0;
+	let parens = 0;
+	let brackets = 0;
+	for (let index = openIndex + 1; index < tokens.length; index += 1) {
+		const token = tokens[index];
+		if (token === undefined) continue;
+		if (isPunctuation(token, "(")) parens += 1;
+		else if (isPunctuation(token, ")")) {
+			if (parens === 0) break;
+			parens -= 1;
+		} else if (isPunctuation(token, "{")) braces += 1;
+		else if (isPunctuation(token, "}")) braces -= 1;
+		else if (isPunctuation(token, "[")) brackets += 1;
+		else if (isPunctuation(token, "]")) brackets -= 1;
+		else if (
+			braces === 1 &&
+			brackets === 0 &&
+			isName(token, "access") &&
+			(isPunctuation(tokens[index - 1], "{") || isPunctuation(tokens[index - 1], ",")) &&
+			isPunctuation(tokens[index + 1], ":")
+		) {
+			const value = tokens[index + 2];
+
+			return value?.kind === "string" ? value.value : undefined;
+		}
+	}
+
+	return undefined;
 }
 
 function isMockOrUiHost(file: string): boolean {
@@ -357,7 +459,7 @@ function knownHostMethod(namespace: string, method: string): boolean {
 }
 
 function checkHostCall(call: HostCall, declared: ReadonlySet<string>, file: string, line: number, add: AddDiagnostic): void {
-	if (CAPABILITY_FREE_NAMESPACES.has(call.namespace)) return;
+	if (CAPABILITY_FREE_NAMESPACES.has(call.namespace.split(".")[0] ?? "")) return;
 
 	const name = `host.${call.namespace}.${call.method}`;
 	if (!knownHostMethod(call.namespace, call.method)) {
@@ -385,6 +487,9 @@ function checkHostCall(call: HostCall, declared: ReadonlySet<string>, file: stri
 			return;
 		}
 		capability = operationCapability;
+	} else if (mapped === "route") {
+		// The host grants exactly one of the two route capabilities per registration.
+		capability = call.routeAccess === "public" ? "httpPublicRoute" : "httpRoute";
 	}
 	if (declared.has(capability)) return;
 
