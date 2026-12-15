@@ -46,7 +46,7 @@
   - matches on external id (provider) or title + year;
   - flips the status to `available` and sends the user an in-app notification;
   - the UI refreshes over realtime (`requests.changed`).
-- **Scheduled task**: `media-requests-sync` periodically reconciles requests with the library.
+- **Scheduled job**: "Media requests sync" periodically reconciles requests with the library.
 
 ### HTTP routes
 

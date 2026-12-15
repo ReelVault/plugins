@@ -108,13 +108,12 @@ export default definePlugin(config, {
 			maxActiveRequestsPerUser: host.config.maxActiveRequestsPerUser,
 		});
 
-		// 1. Scheduled task (Scheduled tasks)
-		await host.tasks.register({
-			id: "media-requests-sync",
-			name: "media-requests-sync",
+		// 1. Scheduled job (Scheduled tasks)
+		await host.jobs.register({
+			title: "Media requests sync",
 			description: "media-requests-sync",
-			defaultTriggers: [{ id: "requests-sync-interval", type: "interval", intervalMinutes: 60 }],
-			run: async () => {
+			triggers: [{ type: "interval", intervalMinutes: 60 }],
+			handler: async () => {
 				const result = await checker.syncAllRequests();
 				host.logger.info("Media requests sync completed", result);
 				return;

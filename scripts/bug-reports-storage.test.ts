@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
 import type { BugReportsConfig } from "../plugins/bug-reports/config";
+import plugin from "../plugins/bug-reports/index";
 import { ReportNotFoundError, ReportPermissionError, ReportsManager } from "../plugins/bug-reports/src/reports-manager";
 import type { BugReport, BugReportUser } from "../plugins/bug-reports/types";
 
 /** The host's limit for one stored value (serverConfig.plugins.storage.maxValueBytes). */
 const VALUE_LIMIT_BYTES = 64 * 1024;
+
+type Host = Parameters<NonNullable<typeof plugin.setup>>[0];
 
 const config: BugReportsConfig = { notifyAdminsOnReport: true, maxActiveReportsPerUser: 2, retentionDays: 90 };
 const alice: BugReportUser = { userId: "alice" };
@@ -116,6 +119,26 @@ describe("bug report storage", () => {
 		expect(await manager.cleanupOldReports()).toBe(1);
 		expect(await host.storage.get(key)).toBeUndefined();
 		expect(await host.storage.get("bug_reports_index")).toEqual([]);
+	});
+
+	test("registers cleanup as a server-identified job with a server-assigned daily trigger", async () => {
+		const host = createPluginTestHost({ declaredCapabilities: ["httpRoute", "storage", "jobs", "notification"], config });
+		await plugin.setup(host as unknown as Host);
+
+		expect(host.registeredTasks).toEqual([]);
+		expect(host.registeredJobs).toHaveLength(1);
+		const job = host.registeredJobs[0];
+		expect(job?.title).toBe("Bug Reports cleanup");
+		// The plugin supplies no name; the host assigns the job identity.
+		expect(job?.name).toBeTruthy();
+		expect(job?.name).not.toBe("bug-reports-cleanup");
+		expect(job?.triggers).toHaveLength(1);
+		expect(job?.triggers?.[0]).toMatchObject({ type: "interval", intervalMinutes: 1440 });
+		// The plugin supplies no trigger id; the host assigns it.
+		expect(job?.triggers?.[0]?.id).toBeTruthy();
+		expect(job?.triggers?.[0]?.id).not.toBe("bug-reports-cleanup-daily");
+		if (!job?.name) throw new Error("cleanup job was not registered");
+		expect(await host.runJob(job.name, {})).toBe("No bug reports needed cleanup");
 	});
 
 	test("clears the resolution time when a closed report is reopened", async () => {

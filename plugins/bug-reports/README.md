@@ -34,7 +34,7 @@
   - `POST /reports`: create a report.
   - `PATCH /reports/:id`: update status, priority and admin notes (admin only).
   - `DELETE /reports/:id`: delete a report (author or admin).
-- **Retention**: the scheduled task `bug-reports-cleanup` deletes closed or rejected reports after the configured retention window.
+- **Retention**: the scheduled job "Bug Reports cleanup" deletes closed or rejected reports after the configured retention window.
 - **Admin notifications**: optional in-app notification on every new report.
 
 ### Frontend (`ui/` + `ui.json`)

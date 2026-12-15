@@ -117,13 +117,12 @@ export default definePlugin(config, {
 			retentionDays: host.config.retentionDays,
 		});
 
-		// 1. Scheduled task for periodically cleaning up old reports
-		await host.tasks.register({
-			id: "bug-reports-cleanup",
-			name: "bug-reports-cleanup",
+		// 1. Scheduled job for periodically cleaning up old reports
+		await host.jobs.register({
+			title: "Bug Reports cleanup",
 			description: "Deletes expired, closed and rejected bug reports according to the retention window.",
-			defaultTriggers: [{ id: "bug-reports-cleanup-daily", type: "interval", intervalMinutes: 1440 }],
-			run: async () => {
+			triggers: [{ type: "interval", intervalMinutes: 1440 }],
+			handler: async () => {
 				const cleaned = await manager.cleanupOldReports();
 				host.logger.info("Bug reports cleanup completed", { cleaned });
 				return cleaned > 0 ? `Cleaned ${cleaned} bug reports` : "No bug reports needed cleanup";
