@@ -25,7 +25,8 @@ import { checkSchema } from "./schema";
 const DIALOG_SIZES: ReadonlySet<string> = new Set<string>(PLUGIN_DIALOG_SIZES);
 const SLOT_NAMES: ReadonlySet<string> = new Set<string>(PLUGIN_SLOT_NAMES);
 const TAB_HOSTS: ReadonlySet<string> = new Set<string>(PLUGIN_TAB_HOST_NAMES);
-const NAV_MODES: ReadonlySet<string> = new Set(["user", "admin", "false"]);
+/** Page nav modes as strings; boolean `false` (no nav) is handled separately, the server rejects the string "false". */
+const NAV_MODES: ReadonlySet<string> = new Set(["user", "admin"]);
 
 interface Context {
 	readonly doc: JsonDocument;

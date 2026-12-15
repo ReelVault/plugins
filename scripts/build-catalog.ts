@@ -18,7 +18,15 @@ import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
-import { buildVersionHistory, type CatalogVersionEntry, extractArchivedVersion, resolveEntryDate } from "./catalog-history";
+import { bundledEntryPath } from "./bundled-entry";
+import {
+	type ArchivedVersion,
+	archivedMinServerVersion,
+	buildVersionHistory,
+	type CatalogVersionEntry,
+	extractArchivedVersion,
+	resolveEntryDate,
+} from "./catalog-history";
 import { changelogVersionProblem } from "./lib/check-plugin/changelog";
 import { isArray, nonEmptyString } from "./lib/check-plugin/common";
 
@@ -153,26 +161,29 @@ async function readPreviousEntries(): Promise<CatalogEntry[]> {
 	}
 }
 
-/** Checksums of previously published `<id>-<version>.zip` archives still sitting in dist. */
-async function archivedChecksums(pluginId: string): Promise<Map<string, string>> {
-	const checksums = new Map<string, string>();
+/** Checksums and manifest floors of previously published `<id>-<version>.zip` archives still sitting in dist. */
+async function archivedVersions(pluginId: string): Promise<Map<string, ArchivedVersion>> {
+	const versions = new Map<string, ArchivedVersion>();
 	const pluginDistDir = join(DIST_PLUGINS_DIR, pluginId);
 	let names: string[];
 	try {
 		names = await readdir(pluginDistDir);
 	} catch {
-		return checksums;
+		return versions;
 	}
 
 	for (const name of names) {
 		const version = extractArchivedVersion(name, pluginId);
-		if (version === undefined || checksums.has(version)) continue;
+		if (version === undefined || versions.has(version)) continue;
 
 		const zip = await readFile(join(pluginDistDir, name));
-		checksums.set(version, `sha256-${createHash("sha256").update(zip).digest("hex")}`);
+		const archived: ArchivedVersion = { checksum: `sha256-${createHash("sha256").update(zip).digest("hex")}` };
+		const minServerVersion = archivedMinServerVersion(zip, pluginId);
+		if (minServerVersion !== undefined) archived.minServerVersion = minServerVersion;
+		versions.set(version, archived);
 	}
 
-	return checksums;
+	return versions;
 }
 
 async function* walk(directory: string): AsyncGenerator<[string, Uint8Array]> {
@@ -353,7 +364,7 @@ for (const pluginDirName of (await readdir(PLUGINS_DIR, { withFileTypes: true })
 		if ((await install.exited) !== 0) throw new Error(`bun install failed for ${manifest.id}`);
 	}
 	await bundle(entrySource, stagingDir);
-	const bundledEntry = `./${manifest.entry.replace(/\.(ts|tsx)$/, ".js")}`;
+	const bundledEntry = bundledEntryPath(manifest.entry);
 
 	const stagedManifest = {
 		...source,
@@ -401,7 +412,7 @@ await rm(join(DIST_DIR, ".build"), { recursive: true, force: true });
 
 const previousById = new Map(previousEntries.map((entry) => [entry.id, entry] as const));
 for (const entry of catalogEntries) {
-	const versions = buildVersionHistory(entry.id, entry.version, previousById.get(entry.id), await archivedChecksums(entry.id), BASE_URL);
+	const versions = buildVersionHistory(entry.id, entry.version, previousById.get(entry.id), await archivedVersions(entry.id), BASE_URL);
 	if (versions.length > 0) entry.versions = versions;
 }
 

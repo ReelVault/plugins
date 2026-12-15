@@ -830,6 +830,32 @@ describe("check-plugin", () => {
 		]);
 	});
 
+	test('rejects a string "false" page nav while accepting boolean false and the user/admin modes', async () => {
+		setup();
+		const uiWithNav = (nav: unknown): string =>
+			JSON.stringify(
+				{
+					name: "Demo",
+					version: "1.0.0",
+					entry: "./dist/ui/index.js",
+					pages: [{ id: "main", path: "main", name: "Main", tag: "demo-panel", nav }],
+				},
+				null,
+				"\t",
+			);
+
+		write("ui.json", uiWithNav("false"));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([
+			[...TESTS_MISSING],
+			["UI_PAGE_NAV_INVALID", "ui.json pages[0].nav must be 'user', 'admin' or false"],
+		]);
+
+		for (const nav of [false, "user", "admin"] as const) {
+			write("ui.json", uiWithNav(nav));
+			expect(summary(await runCheckPlugin({ dir })), JSON.stringify(nav)).toEqual([[...TESTS_MISSING]]);
+		}
+	});
+
 	test("resolves schema dialog references to a declared dialog", async () => {
 		setup();
 		write(

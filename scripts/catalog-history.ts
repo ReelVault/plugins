@@ -3,6 +3,8 @@
  * published versions of a plugin into the `versions[]` catalog field that
  * powers admin-side rollbacks.
  */
+import { unzipSync } from "fflate";
+import { isRecord, nonEmptyString } from "./lib/check-plugin/common";
 
 export interface CatalogVersionEntry {
 	version: string;
@@ -12,6 +14,12 @@ export interface CatalogVersionEntry {
 	minServerVersion?: string;
 	downloadUrl: string;
 	checksum: string;
+}
+
+/** What a previously published archive zip still proves: its checksum, and the server floor its own manifest declared. */
+export interface ArchivedVersion {
+	checksum: string;
+	minServerVersion?: string;
 }
 
 /** The slice of a previously published catalog entry that the history needs. */
@@ -29,6 +37,22 @@ const ZIP_EXTENSION = ".zip";
 
 export function isSemverVersion(value: string): boolean {
 	return VERSION_PATTERN.test(value);
+}
+
+/** The `minServerVersion` declared by an archived zip's own manifest, if it has one. */
+export function archivedMinServerVersion(zip: Uint8Array, pluginId: string): string | undefined {
+	try {
+		const files = unzipSync(zip);
+		const manifestPath = `${pluginId}/plugin.json`;
+		if (!Object.hasOwn(files, manifestPath)) return undefined;
+
+		const parsed: unknown = JSON.parse(new TextDecoder().decode(files[manifestPath]));
+		if (!isRecord(parsed)) return undefined;
+
+		return nonEmptyString(parsed.minServerVersion) ? parsed.minServerVersion : undefined;
+	} catch {
+		return undefined;
+	}
 }
 
 /** Extracts the semver version from a published `<pluginId>-<version>.zip` name. */
@@ -59,7 +83,9 @@ export function archiveUrl(baseUrl: string, pluginId: string, version: string): 
  * Builds the `versions[]` list (newest first) for a catalog entry. Sources, in
  * priority order: the previous catalog's latest entry, its recorded history,
  * and archived dist zips — whose checksums are recomputed on the spot because
- * versions published before history tracking have no recorded digest.
+ * versions published before history tracking have no recorded digest, and
+ * whose manifest `minServerVersion` is read back because earlier catalogs may
+ * not have recorded it per version.
  * Download URLs are rebuilt from the current base so a repository rename does
  * not strand old versions.
  */
@@ -67,7 +93,7 @@ export function buildVersionHistory(
 	pluginId: string,
 	currentVersion: string,
 	previous: CatalogHistoryEntry | undefined,
-	archivedChecksums: ReadonlyMap<string, string>,
+	archivedVersions: ReadonlyMap<string, ArchivedVersion>,
 	baseUrl: string,
 ): CatalogVersionEntry[] {
 	const history = new Map<string, CatalogVersionEntry>();
@@ -80,18 +106,21 @@ export function buildVersionHistory(
 	if (previous) record(toVersionEntry(previous, pluginId, baseUrl));
 	for (const entry of previous?.versions ?? []) record(toVersionEntry(entry, pluginId, baseUrl));
 
-	for (const [version, checksum] of archivedChecksums) {
+	for (const [version, archived] of archivedVersions) {
 		if (version === currentVersion || !isSemverVersion(version)) continue;
 
 		const known = history.get(version);
 		const rebuilt: CatalogVersionEntry = {
 			version,
 			downloadUrl: archiveUrl(baseUrl, pluginId, version),
-			checksum,
+			checksum: archived.checksum,
 		};
 		if (known?.date !== undefined) rebuilt.date = known.date;
 		if (known?.changelog !== undefined) rebuilt.changelog = known.changelog;
-		if (known?.minServerVersion !== undefined) rebuilt.minServerVersion = known.minServerVersion;
+		// The zip's own manifest is the immutable record of its floor; a recorded
+		// catalog value only fills in when the archive predates the field.
+		const minServerVersion = archived.minServerVersion ?? known?.minServerVersion;
+		if (minServerVersion !== undefined) rebuilt.minServerVersion = minServerVersion;
 		history.set(version, rebuilt);
 	}
 
