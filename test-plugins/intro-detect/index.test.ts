@@ -24,7 +24,7 @@ interface MediaFileInfo {
 }
 
 async function setup(config: Record<string, unknown> = {}): Promise<Host> {
-	const host = createPluginTestHost({ declaredCapabilities: CAPABILITIES, config });
+	const host = createPluginTestHost({ capabilities: { declared: CAPABILITIES, granted: CAPABILITIES }, config });
 	await underTest.setup(host);
 	return host;
 }
@@ -66,7 +66,7 @@ function cachedRecord(mediaFileId: string, revisionKey: string, groupKey = "meta
 
 describe("intro-detect plugin", () => {
 	test("registers jobs, routes and event handlers; cleanup carries the daily trigger", async () => {
-		const host = createPluginTestHost({ declaredCapabilities: CAPABILITIES });
+		const host = createPluginTestHost({ capabilities: { declared: CAPABILITIES, granted: CAPABILITIES } });
 		const on = spyOn(host.events, "on");
 		await underTest.setup(host);
 

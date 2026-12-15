@@ -49,7 +49,10 @@ describe("media request manager", () => {
 
 	test("registers the availability sync as a server-identified job with a server-assigned hourly trigger", async () => {
 		const host = createPluginTestHost({
-			declaredCapabilities: ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
+			capabilities: {
+				declared: ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
+				granted: ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
+			},
 			config: config(),
 		});
 		await plugin.setup(host as unknown as Host);

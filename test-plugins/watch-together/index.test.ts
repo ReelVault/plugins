@@ -20,7 +20,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 async function setup(config: HostConfig = {}): Promise<Host> {
-	const host = createPluginTestHost({ declaredCapabilities: CAPABILITIES, config });
+	const host = createPluginTestHost({ capabilities: { declared: CAPABILITIES, granted: CAPABILITIES }, config });
 	await underTest.setup(host);
 
 	return host;

@@ -122,7 +122,13 @@ describe("bug report storage", () => {
 	});
 
 	test("registers cleanup as a server-identified job with a server-assigned daily trigger", async () => {
-		const host = createPluginTestHost({ declaredCapabilities: ["httpRoute", "storage", "jobs", "notification"], config });
+		const host = createPluginTestHost({
+			capabilities: {
+				declared: ["httpRoute", "storage", "jobs", "notification"],
+				granted: ["httpRoute", "storage", "jobs", "notification"],
+			},
+			config,
+		});
 		await plugin.setup(host as unknown as Host);
 
 		expect(host.registeredTasks).toEqual([]);

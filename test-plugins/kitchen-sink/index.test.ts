@@ -27,8 +27,9 @@ interface SetupOptions {
 }
 
 async function setupKitchenSink(options: SetupOptions = {}): Promise<PluginTestHost> {
+	const capabilities = options.capabilities ?? DECLARED_CAPABILITIES;
 	const testHost = createPluginTestHost({
-		declaredCapabilities: options.capabilities ?? DECLARED_CAPABILITIES,
+		capabilities: { declared: capabilities, granted: capabilities },
 		config: {
 			verbose: true,
 			label: "kitchen-sink-label",
@@ -432,7 +433,7 @@ describe("Kitchen Sink", () => {
 
 	test("subscribes to every plugin event and logs an emitted payload", async () => {
 		const testHost = createPluginTestHost({
-			declaredCapabilities: DECLARED_CAPABILITIES,
+			capabilities: { declared: DECLARED_CAPABILITIES, granted: DECLARED_CAPABILITIES },
 			config: {
 				verbose: true,
 				label: "kitchen-sink-label",
@@ -494,7 +495,7 @@ describe("Kitchen Sink", () => {
 
 	test("search.query operations log and return the input and output unchanged", async () => {
 		const testHost = createPluginTestHost({
-			declaredCapabilities: DECLARED_CAPABILITIES,
+			capabilities: { declared: DECLARED_CAPABILITIES, granted: DECLARED_CAPABILITIES },
 			config: {
 				verbose: true,
 				label: "kitchen-sink-label",
@@ -518,7 +519,10 @@ describe("Kitchen Sink", () => {
 
 	test("setup fails fast when the public route capability is not declared", async () => {
 		const testHost = createPluginTestHost({
-			declaredCapabilities: DECLARED_CAPABILITIES.filter((capability) => capability !== "httpPublicRoute"),
+			capabilities: {
+				declared: DECLARED_CAPABILITIES.filter((capability) => capability !== "httpPublicRoute"),
+				granted: DECLARED_CAPABILITIES.filter((capability) => capability !== "httpPublicRoute"),
+			},
 			config: {
 				verbose: true,
 				label: "kitchen-sink-label",

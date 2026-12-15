@@ -123,7 +123,7 @@ bunx oxlint --type-aware test-plugins/kitchen-sink
 bunx tsc -p test-plugins/kitchen-sink/tsconfig.json --noEmit
 ```
 
-`index.test.ts` uses `createPluginTestHost({ declaredCapabilities: [...] })`,
+`index.test.ts` uses `createPluginTestHost({ capabilities: { declared: [...], granted: [...] } })`,
 `callRoute` for user/admin/public routes, `runJob`, room drivers, raw
 body bytes, hook drivers, operation handlers and two capability-denied paths.
 Assertions use literal expected values. The SSE frames are asserted from the
