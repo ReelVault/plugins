@@ -1,4 +1,4 @@
-import { definePlugin, ok } from "@reelvault/sdk/plugin";
+import { definePlugin, fail, ok } from "@reelvault/sdk/plugin";
 import { config } from "./config";
 import { WebhookManager } from "./src/webhook-manager";
 
@@ -33,7 +33,12 @@ export default definePlugin(config, {
 			method: "POST",
 			path: "/test",
 			access: "admin",
-			handler: async () => ok(await active.sendTest()),
+			handler: async () => {
+				const result = await active.sendTest();
+				if (result.success) return ok(result);
+				if (result.results) return fail(502, "notifications.webhook_delivery_failed");
+				return fail(400, "validation.invalid_request");
+			},
 		});
 
 		await host.routes.register({

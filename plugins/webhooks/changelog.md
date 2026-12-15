@@ -1,3 +1,9 @@
+# Unreleased
+
+### Fixes
+
+- **Test notification reports failure** — the test button now shows an error when no target is configured or nothing was delivered, instead of reporting success.
+
 # v1.0.1
 
 ### Features

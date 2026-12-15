@@ -136,6 +136,35 @@ describe("TMDB provider version", () => {
 	});
 });
 
+describe("TMDB provider connection test", () => {
+	test("makes a real guarded request and reports success", async () => {
+		const globalCalls = poisonGlobalFetch();
+		const calls: RecordedCall[] = [];
+		const http: PluginFetch = (input, init) => {
+			calls.push({ url: inputUrl(input), init });
+			return Promise.resolve(jsonResponse({ images: {} }));
+		};
+		const provider = await createProvider(http);
+
+		const ok = await provider.test?.();
+
+		expect(ok).toBe(true);
+		expect(calls.map((call) => new URL(call.url).pathname)).toEqual(["/3/configuration"]);
+		expect(globalCalls).toEqual([]);
+	});
+
+	test("reports failure when TMDB rejects the credentials", async () => {
+		const globalCalls = poisonGlobalFetch();
+		const http: PluginFetch = () => Promise.resolve(new Response(JSON.stringify({ status_message: "Invalid API key" }), { status: 401 }));
+		const provider = await createProvider(http);
+
+		const ok = await provider.test?.();
+
+		expect(ok).toBe(false);
+		expect(globalCalls).toEqual([]);
+	});
+});
+
 describe("TMDB provider guarded fetch", () => {
 	test("search goes through context.http, never the global fetch", async () => {
 		const globalCalls = poisonGlobalFetch();

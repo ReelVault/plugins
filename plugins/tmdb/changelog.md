@@ -6,6 +6,7 @@
 
 ### Fixes
 
+- **TMDB connection test** — the provider checks the configured key with a real TMDB request and reports failure instead of always succeeding.
 - **A missing season is a warning** — a failed TMDB season request is logged as a warning with the title and season number instead of an error.
 
 # v1.0.3

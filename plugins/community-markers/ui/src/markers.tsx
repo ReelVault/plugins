@@ -158,7 +158,7 @@ export function CommunityMarkersDialog() {
 									<button
 										type="button"
 										className={segment.userVote === 1 ? "on" : ""}
-										disabled={segment.status === "hidden"}
+										disabled={segment.isMine || segment.status === "hidden"}
 										onClick={() => detach(vote(segment, 1))}
 									>
 										▲
@@ -167,7 +167,7 @@ export function CommunityMarkersDialog() {
 									<button
 										type="button"
 										className={segment.userVote === -1 ? "on" : ""}
-										disabled={segment.status === "hidden"}
+										disabled={segment.isMine || segment.status === "hidden"}
 										onClick={() => detach(vote(segment, -1))}
 									>
 										▼

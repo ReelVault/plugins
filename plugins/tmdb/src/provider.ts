@@ -167,9 +167,18 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 			}
 		},
 
-		test() {
-			logger?.warn("TMDB test not implemented");
-			return Promise.resolve(true);
+		async test(): Promise<boolean> {
+			if (!config.apiKey) {
+				logger?.warn("TMDB API key is not configured");
+				return false;
+			}
+			try {
+				await getApi().client.configuration.details();
+				return true;
+			} catch (error) {
+				logger?.error("TMDB test failed", error);
+				return false;
+			}
 		},
 
 		dispose() {

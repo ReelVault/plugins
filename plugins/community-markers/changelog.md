@@ -1,3 +1,14 @@
+# Unreleased
+
+### Features
+
+- **New segments wait for other users** — a submission no longer counts the author's own upvote or auto-approves at the default approval score; the author cannot vote on their own segment, and `autoApprove` is the only way a new segment goes live immediately.
+- **Segment limits** — segments are stored one key each with limits on label length and submissions per file, per user per file and per user in total, and the admin list is paginated.
+
+### Fixes
+
+- **Invalid segment times are refused** — non-finite, negative, reversed and over-duration ranges are rejected with clear error codes instead of being stored as `null`, and administrator edits apply the same validation.
+
 # v1.0.2
 
 ### Fixes

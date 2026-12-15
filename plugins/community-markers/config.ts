@@ -4,16 +4,16 @@ export const config = defineConfig({
 	autoApprove: field.boolean({
 		label: { en: "Automatic approval", pl: "Automatyczne zatwierdzanie" },
 		description: {
-			en: "Whether newly submitted segments go live in the player for everyone immediately (SponsorBlock style). Off by default — a new segment must reach the vote threshold first.",
-			pl: "Czy nowe segmenty od razu trafiają do odtwarzacza dla wszystkich (w stylu SponsorBlock). Domyślnie wyłączone — nowy segment musi najpierw osiągnąć próg głosów.",
+			en: "Whether newly submitted segments go live in the player for everyone immediately (SponsorBlock style). Off by default — a new segment stays pending until other users' votes reach the approval score.",
+			pl: "Czy nowe segmenty od razu trafiają do odtwarzacza dla wszystkich (w stylu SponsorBlock). Domyślnie wyłączone — nowy segment oczekuje, aż głosy innych użytkowników osiągną próg zatwierdzenia.",
 		},
 		default: false,
 	}),
 	approvalThreshold: field.number({
 		label: { en: "Approval score", pl: "Wynik potrzebny do zatwierdzenia" },
 		description: {
-			en: "Net score a segment needs to be approved in manual mode. The score is upvotes minus downvotes.",
-			pl: "Wynik netto, jaki segment musi osiągnąć, aby zostać zatwierdzony w trybie ręcznym. Wynik to liczba głosów „za” minus liczba głosów „przeciw”.",
+			en: "Net score a segment needs to be approved in manual mode. The score is upvotes minus downvotes; the submitter cannot vote on their own segment.",
+			pl: "Wynik netto, jaki segment musi osiągnąć, aby zostać zatwierdzony w trybie ręcznym. Wynik to liczba głosów „za” minus liczba głosów „przeciw”; autor nie może głosować na własny segment.",
 		},
 		default: 1,
 		min: 1,

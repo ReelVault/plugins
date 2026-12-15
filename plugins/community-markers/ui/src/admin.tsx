@@ -6,6 +6,7 @@ import type { AdminSegment, SegmentStatus, SegmentType } from "./types";
 
 const TYPES: SegmentType[] = ["intro", "credits", "recap", "chapter", "highlight"];
 const STATUSES: SegmentStatus[] = ["pending", "approved", "rejected", "hidden"];
+const PAGE_SIZE = 100;
 
 const SEGMENT_TYPES: ReadonlySet<string> = new Set(TYPES);
 const SEGMENT_STATUSES: ReadonlySet<string> = new Set(STATUSES);
@@ -30,25 +31,39 @@ export function CommunityMarkersAdmin() {
 	const messages = getMessages(host.context.locale);
 	const [segments, setSegments] = useState<AdminSegment[]>([]);
 	const [loading, setLoading] = useState(true);
+	const [loadingMore, setLoadingMore] = useState(false);
+	const [hasMore, setHasMore] = useState(false);
 	const [error, setError] = useState("");
 	const [statusFilter, setStatusFilter] = useState<SegmentStatus | "all">("all");
 	const [editing, setEditing] = useState<AdminSegment | null>(null);
 
-	const load = useCallback(async (): Promise<void> => {
-		try {
-			const result = await host.api.call<{ segments: AdminSegment[]; total: number }>("/admin/segments");
-			setSegments(result.segments);
-			setError("");
-		} catch (err) {
-			setError(errorText(messages, err, messages.loadFailed));
-		} finally {
-			setLoading(false);
-		}
-	}, [host, messages]);
+	const load = useCallback(
+		async (offset = 0): Promise<void> => {
+			try {
+				const result = await host.api.call<{ segments: AdminSegment[]; total: number; hasMore?: boolean }>("/admin/segments", {
+					query: { limit: String(PAGE_SIZE), offset: String(offset) },
+				});
+				setSegments((previous) => (offset === 0 ? result.segments : [...previous, ...result.segments]));
+				setHasMore(result.hasMore ?? false);
+				setError("");
+			} catch (err) {
+				setError(errorText(messages, err, messages.loadFailed));
+			} finally {
+				setLoading(false);
+				setLoadingMore(false);
+			}
+		},
+		[host, messages],
+	);
 
 	useEffect(() => {
 		detach(load());
 	}, [load]);
+
+	const loadMore = (): void => {
+		setLoadingMore(true);
+		detach(load(segments.length));
+	};
 
 	// Quick decision: an administrator's status change locks the segment against further votes.
 	const decide = async (segment: AdminSegment, status: SegmentStatus): Promise<void> => {
@@ -161,6 +176,13 @@ export function CommunityMarkersAdmin() {
 			) : null}
 
 			{body}
+			{hasMore ? (
+				<div className="row">
+					<button type="button" onClick={loadMore} disabled={loadingMore}>
+						{messages.loadMore}
+					</button>
+				</div>
+			) : null}
 		</div>
 	);
 }

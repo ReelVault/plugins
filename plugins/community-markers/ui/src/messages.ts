@@ -2,6 +2,7 @@ import type { SegmentStatus, SegmentType } from "./types";
 
 export interface Messages {
 	loading: string;
+	loadMore: string;
 	noMediaPlaying: string;
 	noSegments: string;
 	noMarkers: string;
@@ -49,6 +50,7 @@ export interface Messages {
 
 const EN: Messages = {
 	loading: "Loading…",
+	loadMore: "Load more",
 	noMediaPlaying: "No media file is playing.",
 	noSegments: "No segments.",
 	noMarkers: "No community markers for this video yet.",
@@ -95,6 +97,9 @@ const EN: Messages = {
 		"segment.invalid": "The segment details are not valid.",
 		"segment.media_not_found": "This media file is not in the library.",
 		"segment.range_invalid": "The end time must be after the start time.",
+		"segment.label_too_long": "The label is too long.",
+		"segment.self_vote": "You can't vote on your own segment.",
+		"segment.limit_reached": "The segment limit has been reached.",
 		"segment.storage_full": "The segment could not be saved. Try again later.",
 		"segment.vote_params_required": "The vote is missing required details.",
 		"segment.params_required": "The request is missing required details.",
@@ -106,6 +111,7 @@ const EN: Messages = {
 
 const PL: Messages = {
 	loading: "Wczytywanie…",
+	loadMore: "Wczytaj więcej",
 	noMediaPlaying: "Nie odtwarzasz żadnego pliku.",
 	noSegments: "Brak segmentów.",
 	noMarkers: "Brak znaczników społeczności dla tego wideo.",
@@ -152,6 +158,9 @@ const PL: Messages = {
 		"segment.invalid": "Dane segmentu są nieprawidłowe.",
 		"segment.media_not_found": "Tego pliku nie ma w bibliotece.",
 		"segment.range_invalid": "Koniec musi być później niż początek.",
+		"segment.label_too_long": "Etykieta jest zbyt długa.",
+		"segment.self_vote": "Nie możesz głosować na własny segment.",
+		"segment.limit_reached": "Osiągnięto limit segmentów.",
 		"segment.storage_full": "Nie udało się zapisać segmentu. Spróbuj ponownie później.",
 		"segment.vote_params_required": "Brakuje danych głosu.",
 		"segment.params_required": "Brakuje wymaganych danych.",

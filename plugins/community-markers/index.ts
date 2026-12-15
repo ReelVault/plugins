@@ -1,43 +1,50 @@
 import { definePlugin } from "@reelvault/sdk/plugin";
 import { config } from "./config";
 import { deleteRefusal, isVisibleTo, statusAfterVote, type VoteRules } from "./src/moderation";
+import {
+	DEFAULT_ADMIN_PAGE_SIZE,
+	isSegmentStatus,
+	isSegmentType,
+	MAX_ADMIN_PAGE_SIZE,
+	MAX_LABEL_LENGTH,
+	MAX_VOTES_PER_SEGMENT,
+	SegmentStore,
+} from "./src/segment-store";
 import type { CreateSegmentRequest, SegmentSubmission, SegmentType, UpdateSegmentRequest, VoteSegmentRequest } from "./types";
-
-const REGISTERED_FILES_KEY = "registered_media_files";
-const SEGMENT_TYPES: ReadonlySet<string> = new Set(["intro", "credits", "recap", "chapter", "highlight"]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isSegmentType(value: unknown): value is SegmentType {
-	return typeof value === "string" && SEGMENT_TYPES.has(value);
-}
+type ParseResult<T> = { ok: true; data: T } | { ok: false; code: "segment.invalid" | "segment.label_too_long" };
 
-function isSegmentStatus(value: unknown): value is SegmentSubmission["status"] {
-	return value === "pending" || value === "approved" || value === "rejected" || value === "hidden";
-}
-
-function isStringArray(value: unknown): value is string[] {
-	return Array.isArray(value) && value.every((item: unknown) => typeof item === "string");
-}
-
-function isSegmentSubmissionArray(value: unknown): value is SegmentSubmission[] {
-	return Array.isArray(value);
-}
-
-function parseCreateSegmentRequest(body: unknown): CreateSegmentRequest | null {
-	if (!isRecord(body)) return null;
+function parseCreateSegmentRequest(body: unknown): ParseResult<CreateSegmentRequest> {
+	if (!isRecord(body)) return { ok: false, code: "segment.invalid" };
 	const { mediaFileId, type, startSeconds, endSeconds, label } = body;
-	if (typeof mediaFileId !== "string" || !isSegmentType(type)) return null;
-	if (typeof startSeconds !== "number" || typeof endSeconds !== "number") return null;
+	if (typeof mediaFileId !== "string" || mediaFileId.length === 0 || !isSegmentType(type)) {
+		return { ok: false, code: "segment.invalid" };
+	}
+	if (
+		typeof startSeconds !== "number" ||
+		!Number.isFinite(startSeconds) ||
+		typeof endSeconds !== "number" ||
+		!Number.isFinite(endSeconds)
+	) {
+		return { ok: false, code: "segment.invalid" };
+	}
+	if (label !== undefined && typeof label !== "string") return { ok: false, code: "segment.invalid" };
+	const trimmedLabel = typeof label === "string" ? label.trim() : "";
+	if (trimmedLabel.length > MAX_LABEL_LENGTH) return { ok: false, code: "segment.label_too_long" };
 
 	return {
-		mediaFileId,
-		type,
-		startSeconds,
-		endSeconds,
-		...(typeof label === "string" ? { label } : {}),
+		ok: true,
+		data: {
+			mediaFileId,
+			type,
+			startSeconds,
+			endSeconds,
+			...(trimmedLabel ? { label: trimmedLabel } : {}),
+		},
 	};
 }
 
@@ -48,16 +55,70 @@ function parseVoteSegmentRequest(body: unknown): VoteSegmentRequest | null {
 	return { value };
 }
 
-function parseUpdateSegmentRequest(body: unknown): UpdateSegmentRequest | null {
-	if (!isRecord(body)) return null;
+function parseUpdateSegmentRequest(body: unknown): ParseResult<UpdateSegmentRequest> {
+	if (!isRecord(body)) return { ok: false, code: "segment.invalid" };
 
 	const update: UpdateSegmentRequest = {};
-	if (isSegmentType(body.type)) update.type = body.type;
-	if (typeof body.startSeconds === "number") update.startSeconds = body.startSeconds;
-	if (typeof body.endSeconds === "number") update.endSeconds = body.endSeconds;
-	if (typeof body.label === "string") update.label = body.label;
-	if (isSegmentStatus(body.status)) update.status = body.status;
-	return update;
+	if (body.type !== undefined) {
+		if (!isSegmentType(body.type)) return { ok: false, code: "segment.invalid" };
+		update.type = body.type;
+	}
+	if (body.startSeconds !== undefined) {
+		if (typeof body.startSeconds !== "number" || !Number.isFinite(body.startSeconds)) {
+			return { ok: false, code: "segment.invalid" };
+		}
+		update.startSeconds = body.startSeconds;
+	}
+	if (body.endSeconds !== undefined) {
+		if (typeof body.endSeconds !== "number" || !Number.isFinite(body.endSeconds)) {
+			return { ok: false, code: "segment.invalid" };
+		}
+		update.endSeconds = body.endSeconds;
+	}
+	if (body.label !== undefined) {
+		if (typeof body.label !== "string") return { ok: false, code: "segment.invalid" };
+		const trimmedLabel = body.label.trim();
+		if (trimmedLabel.length > MAX_LABEL_LENGTH) return { ok: false, code: "segment.label_too_long" };
+		update.label = trimmedLabel;
+	}
+	if (body.status !== undefined) {
+		if (!isSegmentStatus(body.status)) return { ok: false, code: "segment.invalid" };
+		update.status = body.status;
+	}
+	return { ok: true, data: update };
+}
+
+function roundToCentiseconds(value: number): number {
+	return Math.round(value * 100) / 100;
+}
+
+function maxDurationSeconds(durationMs: number | undefined): number | undefined {
+	if (typeof durationMs !== "number" || !Number.isFinite(durationMs) || durationMs <= 0) return undefined;
+	return durationMs / 1000;
+}
+
+type TimeResult = { ok: true; startSeconds: number; endSeconds: number } | { ok: false; code: "segment.invalid" | "segment.range_invalid" };
+
+function normalizeSegmentTimes(type: SegmentType, startSeconds: number, endSeconds: number, durationMs: number | undefined): TimeResult {
+	if (!(Number.isFinite(startSeconds) && Number.isFinite(endSeconds))) return { ok: false, code: "segment.invalid" };
+	const start = roundToCentiseconds(startSeconds);
+	const end = type === "highlight" ? start : roundToCentiseconds(endSeconds);
+	if (start < 0) return { ok: false, code: "segment.range_invalid" };
+	const durationSeconds = maxDurationSeconds(durationMs);
+	if (type === "highlight") {
+		if (durationSeconds !== undefined && start > durationSeconds) return { ok: false, code: "segment.range_invalid" };
+		return { ok: true, startSeconds: start, endSeconds: start };
+	}
+	if (end <= start) return { ok: false, code: "segment.range_invalid" };
+	if (durationSeconds !== undefined && end > durationSeconds) return { ok: false, code: "segment.range_invalid" };
+	return { ok: true, startSeconds: start, endSeconds: end };
+}
+
+function parsePaginationValue(raw: string | undefined, fallback: number, min: number, max: number): number {
+	if (raw === undefined || raw.trim() === "") return fallback;
+	const value = Number(raw);
+	if (!Number.isFinite(value)) return fallback;
+	return Math.min(max, Math.max(min, Math.trunc(value)));
 }
 
 function userVoteValue(segment: SegmentSubmission, userId: string): 1 | -1 | 0 {
@@ -89,6 +150,7 @@ export default definePlugin(config, {
 	async setup(host) {
 		const { approvalThreshold, rejectionThreshold, autoApprove, downvotesToHide } = host.config;
 		const rules: VoteRules = { approvalThreshold, rejectionThreshold, autoApprove, downvotesToHide };
+		const store = new SegmentStore(host);
 
 		host.logger.info("Community Markers plugin initialized", {
 			approvalThreshold,
@@ -97,50 +159,11 @@ export default definePlugin(config, {
 			autoApprove,
 		});
 
-		async function registerMediaFile(mediaFileId: string): Promise<void> {
-			try {
-				// One shared key across every file: use the host's per-key lock so
-				// parallel submissions for different files cannot overwrite each other.
-				await host.storage.update(REGISTERED_FILES_KEY, (stored) => {
-					const list = isStringArray(stored) ? stored : [];
-					return list.includes(mediaFileId) ? list : [...list, mediaFileId];
-				});
-			} catch (err) {
-				host.logger.warn("Failed to register mediaFileId index", { mediaFileId, err });
-			}
-		}
-
-		// Serializes read-modify-write cycles per media file — two concurrent votes
-		// would otherwise lose updates (the whole list is one storage value).
-		const mediaFileLocks = new Map<string, Promise<unknown>>();
-
-		async function withMediaFileLock<T>(mediaFileId: string, operation: () => Promise<T>): Promise<T> {
-			const previous = mediaFileLocks.get(mediaFileId) ?? Promise.resolve();
-			const run = (async (): Promise<T> => {
-				try {
-					await previous;
-				} catch {
-					// A failed predecessor must not block queued operations.
-				}
-				return operation();
-			})();
-			mediaFileLocks.set(mediaFileId, run);
-			try {
-				return await run;
-			} finally {
-				if (mediaFileLocks.get(mediaFileId) === run) {
-					mediaFileLocks.delete(mediaFileId);
-				}
-			}
-		}
-
 		// Helper to sync approved segments into ReelVault's native media_markers table.
 		// It reads the segments back from storage, so callers must store their changes first.
 		async function syncApprovedMarkers(mediaFileId: string): Promise<void> {
 			try {
-				const storageKey = `media_segments_${mediaFileId}`;
-				const stored = await host.storage.get(storageKey);
-				const segments = isSegmentSubmissionArray(stored) ? stored : [];
+				const segments = await store.loadSegments(mediaFileId);
 				const approved = segments.filter((s) => s.status === "approved");
 
 				const markersToSet = approved.map((s) => ({
@@ -173,12 +196,11 @@ export default definePlugin(config, {
 					return { status: 400, body: { code: "segment.media_required" } };
 				}
 
-				const storageKey = `media_segments_${mediaFileId}`;
-				const stored = await host.storage.get(storageKey);
-				const segments = isSegmentSubmissionArray(stored) ? stored : [];
-
-				// Projection without submitter/voter identities (info-leak). Hidden segments stay out of the list.
-				const result = segments.filter((s) => isVisibleTo(s, user)).map((s) => toPublicSegment(s, user));
+				const result = await store.withMediaFileLock(mediaFileId, async () => {
+					const segments = await store.loadSegments(mediaFileId);
+					// Projection without submitter/voter identities (info-leak). Hidden segments stay out of the list.
+					return segments.filter((s) => isVisibleTo(s, user)).map((s) => toPublicSegment(s, user));
+				});
 
 				return { body: result };
 			},
@@ -190,10 +212,11 @@ export default definePlugin(config, {
 			path: "/segments",
 			access: "user",
 			handler: async ({ body, user }) => {
-				const data = parseCreateSegmentRequest(body);
-				if (!data) {
-					return { status: 400, body: { code: "segment.invalid" } };
+				const parsed = parseCreateSegmentRequest(body);
+				if (!parsed.ok) {
+					return { status: 400, body: { code: parsed.code } };
 				}
+				const data = parsed.data;
 
 				// Only submit for files that actually exist in the library.
 				const mediaFile = await host.media.get(data.mediaFileId);
@@ -201,69 +224,57 @@ export default definePlugin(config, {
 					return { status: 404, body: { code: "segment.media_not_found" } };
 				}
 
-				if (data.type === "highlight") {
-					data.endSeconds = data.startSeconds;
-				}
-
-				if (data.startSeconds < 0 || (data.type !== "highlight" && data.endSeconds <= data.startSeconds)) {
-					return { status: 400, body: { code: "segment.range_invalid" } };
+				const times = normalizeSegmentTimes(data.type, data.startSeconds, data.endSeconds, mediaFile.durationMs);
+				if (!times.ok) {
+					return { status: 400, body: { code: times.code } };
 				}
 
 				try {
-					const submission = await withMediaFileLock(data.mediaFileId, async () => {
-						const storageKey = `media_segments_${data.mediaFileId}`;
-						const stored = await host.storage.get(storageKey);
-						const segments = isSegmentSubmissionArray(stored) ? stored : [];
-
-						const newId = crypto.randomUUID();
+					const outcome = await store.withMediaFileLock(data.mediaFileId, async () => {
 						const now = new Date().toISOString();
-
-						// By default segments are approved and live for everyone immediately
-						const isInstantlyApproved = autoApprove || approvalThreshold <= 1;
-
-						const trimmedLabel = data.label?.trim();
-
 						const newSubmission: SegmentSubmission = {
-							id: newId,
+							id: crypto.randomUUID(),
 							mediaFileId: data.mediaFileId,
 							type: data.type,
-							startSeconds: Math.round(data.startSeconds * 100) / 100,
-							endSeconds: Math.round(data.endSeconds * 100) / 100,
-							label: trimmedLabel === "" ? undefined : trimmedLabel,
+							startSeconds: times.startSeconds,
+							endSeconds: times.endSeconds,
+							...(data.label === undefined ? {} : { label: data.label }),
 							submittedByUserId: user.id,
 							submittedByProfileId: user.profileId,
 							createdAt: now,
 							updatedAt: now,
-							upvotes: [user.id],
+							upvotes: [],
 							downvotes: [],
-							score: 1,
-							status: isInstantlyApproved ? "approved" : "pending",
+							score: 0,
+							status: autoApprove ? "approved" : "pending",
 						};
-
-						segments.push(newSubmission);
-						await host.storage.set(storageKey, segments);
-						await registerMediaFile(data.mediaFileId);
+						const created = await store.create(newSubmission);
+						if (created !== "ok") return null;
 						return newSubmission;
 					});
 
-					if (submission.status === "approved") {
+					if (!outcome) {
+						return { status: 409, body: { code: "segment.limit_reached" } };
+					}
+
+					if (outcome.status === "approved") {
 						await syncApprovedMarkers(data.mediaFileId);
-						host.realtime.broadcast("segment:approved", toPublicSegment(submission, user));
+						host.realtime.broadcast("segment:approved", toPublicSegment(outcome, user));
 					} else {
-						host.realtime.broadcast("segment:submitted", toPublicSegment(submission, user));
+						host.realtime.broadcast("segment:submitted", toPublicSegment(outcome, user));
 					}
 
 					host.logger.info("New community segment submitted", {
-						id: submission.id,
+						id: outcome.id,
 						mediaFileId: data.mediaFileId,
 						type: data.type,
 						userId: user.id,
-						status: submission.status,
+						status: outcome.status,
 					});
 
 					return {
 						status: 201,
-						body: toPublicSegment(submission, user),
+						body: toPublicSegment(outcome, user),
 					};
 				} catch (err) {
 					// Storage overflow (64 KiB per key) and similar failures must not 500 raw.
@@ -287,13 +298,22 @@ export default definePlugin(config, {
 					return { status: 400, body: { code: "segment.vote_params_required" } };
 				}
 
-				const voted = await withMediaFileLock(mediaFileId, async () => {
-					const storageKey = `media_segments_${mediaFileId}`;
-					const stored = await host.storage.get(storageKey);
-					const segments = isSegmentSubmissionArray(stored) ? stored : [];
+				const voted = await store.withMediaFileLock(mediaFileId, async () => {
+					const segments = await store.loadSegments(mediaFileId);
 					const segment = segments.find((s) => s.id === segmentId);
 
-					if (!segment) return null;
+					if (!segment) return { kind: "not_found" } as const;
+					if (segment.submittedByUserId === user.id) return { kind: "self_vote" } as const;
+
+					const previousVote = userVoteValue(segment, user.id);
+					if (previousVote === voteData.value) {
+						return { kind: "unchanged", segment } as const;
+					}
+
+					const voters = new Set([...segment.upvotes, ...segment.downvotes]);
+					if (!voters.has(user.id) && voters.size >= MAX_VOTES_PER_SEGMENT) {
+						return { kind: "limit_reached" } as const;
+					}
 
 					// Update the vote list
 					segment.upvotes = segment.upvotes.filter((uid) => uid !== user.id);
@@ -312,16 +332,25 @@ export default definePlugin(config, {
 					segment.status = statusAfterVote(segment, rules);
 
 					// Store first: the marker sync reads the segments back from storage.
-					await host.storage.set(storageKey, segments);
+					await store.saveSegment(segment);
 					if (segment.status !== previousStatus) {
 						await syncApprovedMarkers(mediaFileId);
 					}
 
-					return { segment, previousStatus };
+					return { kind: "voted", segment, previousStatus } as const;
 				});
 
-				if (!voted) {
+				if (voted.kind === "not_found") {
 					return { status: 404, body: { code: "segment.not_found" } };
+				}
+				if (voted.kind === "self_vote") {
+					return { status: 403, body: { code: "segment.self_vote" } };
+				}
+				if (voted.kind === "limit_reached") {
+					return { status: 409, body: { code: "segment.limit_reached" } };
+				}
+				if (voted.kind === "unchanged") {
+					return { body: toPublicSegment(voted.segment, user) };
 				}
 
 				const { segment: updatedSegment, previousStatus } = voted;
@@ -367,23 +396,16 @@ export default definePlugin(config, {
 					return { status: 400, body: { code: "segment.params_required" } };
 				}
 
-				const wasApproved = await withMediaFileLock(mediaFileId, async () => {
-					const storageKey = `media_segments_${mediaFileId}`;
-					const stored = await host.storage.get(storageKey);
-					const segments = isSegmentSubmissionArray(stored) ? stored : [];
-					const index = segments.findIndex((s) => s.id === segmentId);
-
-					if (index === -1) return null;
-
-					const segment = segments[index];
+				const wasApproved = await store.withMediaFileLock(mediaFileId, async () => {
+					const segments = await store.loadSegments(mediaFileId);
+					const segment = segments.find((s) => s.id === segmentId);
 					if (!segment) return null;
 
 					const refusal = deleteRefusal(segment, user);
 					if (refusal) return refusal;
 
 					const approved = segment.status === "approved";
-					segments.splice(index, 1);
-					await host.storage.set(storageKey, segments);
+					await store.removeSegment(segment);
 					return approved;
 				});
 
@@ -411,30 +433,23 @@ export default definePlugin(config, {
 		// ADMIN ROUTES (access: "admin")
 		// ----------------------------------------------------
 
-		// GET /admin/segments - all segments across every file
+		// GET /admin/segments - paginated segments across every file, newest first
 		await host.routes.register({
 			method: "GET",
 			path: "/admin/segments",
 			access: "admin",
-			handler: async () => {
-				const storedFiles = await host.storage.get(REGISTERED_FILES_KEY);
-				const registeredFiles = isStringArray(storedFiles) ? storedFiles : [];
-				const allSegments: SegmentSubmission[] = [];
-
-				for (const mediaFileId of registeredFiles) {
-					const storageKey = `media_segments_${mediaFileId}`;
-					const stored = await host.storage.get(storageKey);
-					const fileSegments = isSegmentSubmissionArray(stored) ? stored : [];
-					allSegments.push(...fileSegments);
-				}
-
-				// Sortowanie od najnowszych
-				allSegments.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+			handler: async ({ query }) => {
+				const limit = parsePaginationValue(query.limit, DEFAULT_ADMIN_PAGE_SIZE, 1, MAX_ADMIN_PAGE_SIZE);
+				const offset = parsePaginationValue(query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
+				const page = await store.adminPage(limit, offset);
 
 				return {
 					body: {
-						segments: allSegments,
-						total: allSegments.length,
+						segments: page.segments,
+						total: page.total,
+						limit,
+						offset,
+						hasMore: page.hasMore,
 					},
 				};
 			},
@@ -448,38 +463,44 @@ export default definePlugin(config, {
 			handler: async ({ query, body }) => {
 				const segmentId = query.id;
 				const mediaFileId = query.mediaFileId;
-				const updateData = parseUpdateSegmentRequest(body);
+				const parsed = parseUpdateSegmentRequest(body);
 
-				if (!(segmentId && mediaFileId && updateData)) {
+				if (!(segmentId && mediaFileId)) {
 					return { status: 400, body: { code: "segment.params_required" } };
 				}
+				if (!parsed.ok) {
+					return { status: 400, body: { code: parsed.code } };
+				}
+				const updateData = parsed.data;
 
-				return await withMediaFileLock(mediaFileId, async () => {
-					const storageKey = `media_segments_${mediaFileId}`;
-					const stored = await host.storage.get(storageKey);
-					const segments = isSegmentSubmissionArray(stored) ? stored : [];
+				const mediaFile = await host.media.get(mediaFileId);
+				const durationMs = mediaFile?.durationMs;
+
+				return await store.withMediaFileLock(mediaFileId, async () => {
+					const segments = await store.loadSegments(mediaFileId);
 					const segment = segments.find((s) => s.id === segmentId);
 
 					if (!segment) {
 						return { status: 404, body: { code: "segment.not_found" } };
 					}
 
-					if (updateData.type) {
-						segment.type = updateData.type;
+					const nextType = updateData.type ?? segment.type;
+					const times = normalizeSegmentTimes(
+						nextType,
+						updateData.startSeconds ?? segment.startSeconds,
+						updateData.endSeconds ?? segment.endSeconds,
+						durationMs,
+					);
+					if (!times.ok) {
+						return { status: 400, body: { code: times.code } };
 					}
 
-					if (typeof updateData.startSeconds === "number" && updateData.startSeconds >= 0) {
-						segment.startSeconds = Math.round(updateData.startSeconds * 100) / 100;
-					}
-
-					if (segment.type === "highlight") {
-						segment.endSeconds = segment.startSeconds;
-					} else if (typeof updateData.endSeconds === "number" && updateData.endSeconds > segment.startSeconds) {
-						segment.endSeconds = Math.round(updateData.endSeconds * 100) / 100;
-					}
+					segment.type = nextType;
+					segment.startSeconds = times.startSeconds;
+					segment.endSeconds = times.endSeconds;
 
 					if (updateData.label !== undefined) {
-						segment.label = updateData.label.trim() || undefined;
+						segment.label = updateData.label || undefined;
 					}
 
 					if (updateData.status) {
@@ -489,7 +510,7 @@ export default definePlugin(config, {
 					// Any administrator edit is a decision: community votes no longer change this segment.
 					segment.lockedByAdmin = true;
 					segment.updatedAt = new Date().toISOString();
-					await host.storage.set(storageKey, segments);
+					await store.saveSegment(segment);
 					await syncApprovedMarkers(mediaFileId);
 
 					// Realtime carries identifiers and status only; the full record stays in the admin response.
@@ -518,20 +539,16 @@ export default definePlugin(config, {
 					return { status: 400, body: { code: "segment.params_required" } };
 				}
 
-				return await withMediaFileLock(mediaFileId, async () => {
-					const storageKey = `media_segments_${mediaFileId}`;
-					const stored = await host.storage.get(storageKey);
-					const segments = isSegmentSubmissionArray(stored) ? stored : [];
-					const index = segments.findIndex((s) => s.id === segmentId);
+				return await store.withMediaFileLock(mediaFileId, async () => {
+					const segments = await store.loadSegments(mediaFileId);
+					const segment = segments.find((s) => s.id === segmentId);
 
-					if (index === -1) {
+					if (!segment) {
 						return { status: 404, body: { code: "segment.not_found" } };
 					}
 
-					const segment = segments[index];
-					const wasApproved = segment?.status === "approved";
-					segments.splice(index, 1);
-					await host.storage.set(storageKey, segments);
+					const wasApproved = segment.status === "approved";
+					await store.removeSegment(segment);
 
 					if (wasApproved) {
 						await syncApprovedMarkers(mediaFileId);

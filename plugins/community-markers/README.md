@@ -12,14 +12,14 @@
 ## Set it up
 
 1. Open **Admin → Plugins**, install **Community Markers** and open its settings.
-2. Decide if new segments should go live at once (`autoApprove`) or wait for votes.
+2. Decide if new segments should go live at once (`autoApprove`) or wait for other users' votes.
 
 ## Configuration
 
 | Option | Default | Meaning |
 | --- | --- | --- |
-| `autoApprove` | `false` | New segments go live for everyone immediately. |
-| `approvalThreshold` | `1` | Net score (upvotes minus downvotes) a segment needs to be approved in manual mode. |
+| `autoApprove` | `false` | New segments go live for everyone immediately. When off, a new segment stays pending until other users' votes reach the approval score. |
+| `approvalThreshold` | `1` | Net score (upvotes minus downvotes) a segment needs to be approved in manual mode. The submitter's own vote does not count. |
 | `rejectionThreshold` | `-2` | Net score (negative) at which a segment is rejected. |
 | `downvotesToHide` | `2` | Downvotes at which a segment is hidden until an administrator decides. |
 
@@ -31,9 +31,10 @@
 1. **Segment submission** — users mark a start and end (`startSeconds`, `endSeconds`) and pick a type:
    `intro`, `credits`, `recap`, `chapter`, or `highlight` (a single point in time).
 
-2. **Voting (upvote / downvote)** — any signed-in user can vote on a submitted
-   segment (`+1`, `-1`, `0` to withdraw). The score is
-   `upvotes.length - downvotes.length`.
+2. **Voting (upvote / downvote)** — any signed-in user other than the submitter
+   can vote on a submitted segment (`+1`, `-1`, `0` to withdraw). The score is
+   `upvotes.length - downvotes.length`; submitters cannot vote on their own
+   segment.
 
 3. **Approval into the server database** — a segment that reaches the approval
    threshold is marked `approved` and written into ReelVault's native
@@ -71,7 +72,7 @@ All routes live under `/v1/ext/org.reelvault.community-markers/`:
 
 Administrator routes:
 
-- `GET /admin/segments` — every segment across all media files.
+- `GET /admin/segments?limit=100&offset=0` — a newest-first page of segments across all media files (with `total` and `hasMore`; `limit` is capped at 200).
 - `PATCH /admin/segments?id={id}&mediaFileId={id}` — edit or decide on a segment (locks it).
 - `DELETE /admin/segments?id={id}&mediaFileId={id}` — delete a segment.
 

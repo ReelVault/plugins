@@ -1,3 +1,9 @@
+# Unreleased
+
+### Fixes
+
+- **No duplicate pre-roll trailers** — when provider-only titles are allowed, a trailer of a title in the library is no longer listed twice and keeps its library link.
+
 # v1.0.3
 
 ### Fixes

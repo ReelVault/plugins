@@ -82,6 +82,7 @@ describe("community markers service", () => {
 	test("two downvotes hide a segment from the player and from other viewers, but not from its author", async () => {
 		const service = await startService();
 		const id = await submit(service);
+		await vote(service, VIEWER, id, 1);
 		expect(service.synced.at(-1)?.markers).toHaveLength(1);
 
 		await vote(service, VIEWER, id, -1);

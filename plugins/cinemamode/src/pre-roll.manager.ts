@@ -187,7 +187,7 @@ export class PreRollManager {
 
 		if (this.config.libraryOnly) return owned;
 
-		const ownedIds = new Set(owned.map((candidate) => candidate.metadataId));
+		const ownedIds = new Set(owned.map((candidate) => candidate.externalId));
 		const others = candidates
 			.filter((candidate) => !ownedIds.has(candidate.externalId))
 			.map((candidate) => ({ ...candidate, metadataId: undefined }));
