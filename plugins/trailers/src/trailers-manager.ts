@@ -201,6 +201,11 @@ export class TrailersManager {
 		// one-time recount from the cache (counts predating `cachedCount`) runs
 		// inside the update too, before the new entry is written, so it never
 		// includes the new entry twice.
+		// The nested storage calls inside the update below are safe only because
+		// the keys they touch (`cacheKey` and the `trailer_meta_` keys the recount
+		// lists) are provably distinct from COUNTS_KEY: the host locks per key and
+		// is non-reentrant, and the test host's `set` does not take the update lock,
+		// so a future same-key nested call would pass tests yet deadlock production.
 		if (metadataId) {
 			await this.host.storage.update(COUNTS_KEY, async (current) => {
 				const counts = isTrailerCounts(current) ? current : await this.recountCounts();

@@ -301,4 +301,70 @@ describe("bug report storage", () => {
 		const missing = await host.callRoute("GET", "/reports/item/does-not-exist-123", { user });
 		expect(missing.status).toBe(404);
 	});
+
+	test("accepts every field at its cap in ASCII but refuses the same report in multi-byte text whose assembled record exceeds the storage value limit", async () => {
+		const host = createPluginTestHost({
+			capabilities: {
+				declared: ["httpRoute", "storage", "jobs", "notification"],
+				granted: ["httpRoute", "storage", "jobs", "notification"],
+			},
+			config,
+		});
+		await plugin.setup(host as unknown as Host);
+		const user = { id: "alice", role: "user", profileId: "alice-profile" };
+		// Every free-text field at its per-field cap. In ASCII the assembled record
+		// fits; in three-byte characters the same caps sum past the host's 64 KiB
+		// value limit, which must answer 400, not a storage-error 500.
+		const atCap = (char: string) => ({
+			title: char.repeat(500),
+			description: char.repeat(2_000),
+			pageUrl: char.repeat(2_048),
+			mediaId: char.repeat(256),
+			mediaTitle: char.repeat(500),
+			deviceInfo: {
+				browser: char.repeat(512),
+				os: char.repeat(512),
+				screenResolution: char.repeat(512),
+				language: char.repeat(512),
+				userAgent: char.repeat(512),
+			},
+			logs: char.repeat(16_000),
+		});
+
+		const ascii = await host.callRoute("POST", "/reports", { user, body: atCap("x") });
+		expect(ascii.status).toBe(201);
+
+		const wide = await host.callRoute("POST", "/reports", { user, body: atCap("漢") });
+		expect(wide.status).toBe(400);
+		expect(await host.storage.list("bug_report_")).toHaveLength(1);
+	});
+
+	test("refuses an update that would push a stored report past the storage value limit", async () => {
+		const host = createPluginTestHost({
+			capabilities: {
+				declared: ["httpRoute", "storage", "jobs", "notification"],
+				granted: ["httpRoute", "storage", "jobs", "notification"],
+			},
+			config,
+		});
+		await plugin.setup(host as unknown as Host);
+		const manager = new ReportsManager(host, config);
+		const admin = { id: "admin", role: "admin", profileId: "admin-profile" };
+		// Near the limit but storable: about 62 KiB of three-byte text.
+		const created = await manager.createReport(
+			{
+				title: "€".repeat(500),
+				description: "€".repeat(2_000),
+				pageUrl: "€".repeat(2_048),
+				logs: "€".repeat(15_000),
+				deviceInfo: { browser: "€".repeat(512), userAgent: "€".repeat(512) },
+			},
+			alice,
+		);
+
+		const response = await host.callRoute("PATCH", `/reports/${created.id}`, { user: admin, body: { adminNotes: "€".repeat(2_000) } });
+
+		expect(response.status).toBe(400);
+		expect((await manager.getReportById(created.id))?.adminNotes).toBeUndefined();
+	});
 });

@@ -1,6 +1,12 @@
 import { definePlugin, fail } from "@reelvault/sdk/plugin";
 import { config } from "./config";
-import { ReportConflictError, ReportNotFoundError, ReportPermissionError, ReportsManager } from "./src/reports-manager";
+import {
+	ReportConflictError,
+	ReportNotFoundError,
+	ReportPermissionError,
+	ReportsManager,
+	ReportTooLargeError,
+} from "./src/reports-manager";
 import type {
 	BugReportCategory,
 	BugReportDeviceInfo,
@@ -10,7 +16,7 @@ import type {
 	UpdateBugReportInput,
 } from "./types";
 
-/** Free-text caps at parse time: past these the stored value would breach the host's 64 KiB limit (HTTP 500) instead of a clean 400. Description is tighter because a report also keeps up to 16k log characters. */
+/** Free-text caps at parse time: past these the stored value would breach the host's 64 KiB limit (HTTP 500) instead of a clean 400. Description is tighter because a report also keeps up to 16k log characters. The manager additionally measures the assembled record's bytes before writing, since every field at its cap in multi-byte text can still sum past the limit. */
 const MAX_TITLE_CHARS = 500;
 const MAX_TEXT_CHARS = 2_000;
 const MAX_URL_CHARS = 2_048;
@@ -278,6 +284,9 @@ export default definePlugin(config, {
 					if (err instanceof ReportConflictError) {
 						return { status: 409, body: { code: err.code, error: err.message } };
 					}
+					if (err instanceof ReportTooLargeError) {
+						return { status: 400, body: { code: "bug_reports.invalid_report", error: "The report is too large to store." } };
+					}
 
 					host.logger.error("Failed to create the bug report", err, { userId });
 					return { status: 500, body: { code: "bug_reports.create_failed", error: "Failed to create the report." } };
@@ -312,6 +321,9 @@ export default definePlugin(config, {
 					};
 				} catch (err: unknown) {
 					if (err instanceof ReportNotFoundError) return fail(404, "bug_reports.not_found");
+					if (err instanceof ReportTooLargeError) {
+						return { status: 400, body: { code: "bug_reports.invalid_report", error: "The report is too large to store." } };
+					}
 
 					throw err;
 				}

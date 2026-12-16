@@ -293,19 +293,46 @@ export class RequestsManager {
 	}
 
 	private async readRequest(id: string): Promise<MediaRequest | undefined> {
-		const stored = await this.host.storage.get(this.requestKey(id));
+		const entry = await this.readRequestEntry(id);
+		// A corrupt entry met on a single read is dropped from the index too, so
+		// it cannot squat there against the stored-requests cap forever.
+		if (entry.corrupt) await this.removeFromIndex([id]);
 
-		return isMediaRequest(stored) ? stored : undefined;
+		return entry.request;
+	}
+
+	/**
+	 * `corrupt` marks a value living under the key that fails validation. Such
+	 * entries are invisible to readers, so their ids are dropped from the index
+	 * when met (see {@link readRequests}); only already-corrupt data reaches this.
+	 */
+	private async readRequestEntry(id: string): Promise<{ request: MediaRequest | undefined; corrupt: boolean }> {
+		const stored = await this.host.storage.get(this.requestKey(id));
+		if (isMediaRequest(stored)) return { request: stored, corrupt: false };
+
+		return { request: undefined, corrupt: stored !== undefined };
+	}
+
+	private async removeFromIndex(ids: readonly string[]): Promise<void> {
+		if (ids.length === 0) return;
+		await this.host.storage.update(INDEX_KEY, (current) => removeIds(current, ids));
 	}
 
 	private async readRequests(ids: readonly string[]): Promise<MediaRequest[]> {
 		const requests: MediaRequest[] = [];
+		// Ids from the index whose entry is corrupt or gone: dropped from the
+		// index below, in one update, so they stop counting against the cap.
+		const staleIds: string[] = [];
 		for (let start = 0; start < ids.length; start += READ_BATCH_SIZE) {
-			const batch = await Promise.all(ids.slice(start, start + READ_BATCH_SIZE).map((id) => this.readRequest(id)));
-			for (const request of batch) {
-				if (request) requests.push(request);
+			const batch = await Promise.all(
+				ids.slice(start, start + READ_BATCH_SIZE).map(async (id) => ({ id, entry: await this.readRequestEntry(id) })),
+			);
+			for (const { id, entry } of batch) {
+				if (entry.request) requests.push(entry.request);
+				else staleIds.push(id);
 			}
 		}
+		await this.removeFromIndex(staleIds);
 
 		return requests;
 	}

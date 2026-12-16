@@ -19,8 +19,15 @@ const INDEX_KEY = "bug_reports_index";
 const LEGACY_LIST_KEY = "bug_reports_list";
 /** ~1500 report ids stay under the 64 KiB value limit of the index. */
 const MAX_STORED_REPORTS = 1_500;
-/** Newest log characters kept per report. At 3 bytes each in UTF-8 they stay under the 64 KiB value limit with the other fields. */
+/**
+ * Newest log characters kept per report. The slice alone does not bound the
+ * assembled record — every other field can also sit at its parse cap, at up to
+ * 3 bytes per UTF-8 character, summing past the host's 64 KiB value limit — so
+ * writes also measure the serialized record ({@link MAX_STORED_VALUE_BYTES}).
+ */
 const MAX_LOG_CHARS = 16_000;
+/** The host's per-value storage limit; an assembled record past it is refused before writing instead of failing in storage. */
+const MAX_STORED_VALUE_BYTES = 64 * 1024;
 /** Reports read per round of storage calls. */
 const READ_BATCH_SIZE = 20;
 
@@ -34,6 +41,9 @@ export class ReportNotFoundError extends Error {}
 
 /** The caller may not act on this report. */
 export class ReportPermissionError extends Error {}
+
+/** The assembled report would exceed the host's per-value storage limit. */
+export class ReportTooLargeError extends Error {}
 
 /** The host surface the reports need: keyed storage and the logger. */
 export interface ReportsHost {
@@ -116,6 +126,8 @@ export class ReportsManager {
 			updatedAt: now,
 		};
 
+		assertStorableRecord(newReport);
+
 		await this.serialize(async () => {
 			await this.ensureMigrated();
 			const ids = await this.readIndex();
@@ -165,7 +177,7 @@ export class ReportsManager {
 					(updatedStatus === "open" || updatedStatus === "in_progress") &&
 					(current.status === "resolved" || current.status === "closed" || current.status === "rejected");
 
-				return {
+				const updated = {
 					...current,
 					...(input.status ? { status: input.status } : {}),
 					...(input.severity ? { severity: input.severity } : {}),
@@ -174,6 +186,9 @@ export class ReportsManager {
 					...(isReopening ? { resolvedAt: undefined } : {}),
 					updatedAt: now,
 				};
+				assertStorableRecord(updated);
+
+				return updated;
 			});
 
 			if (!isBugReport(stored)) {
@@ -418,6 +433,19 @@ function isBugReport(value: unknown): value is BugReport {
 	}
 
 	return true;
+}
+
+/**
+ * The exact byte check the host applies to a stored value, run before writing:
+ * per-field character caps bound each field, but their sum can still exceed the
+ * value limit in multi-byte text, and that must refuse cleanly here instead of
+ * failing inside storage.
+ */
+function assertStorableRecord(record: unknown): void {
+	const bytes = new TextEncoder().encode(JSON.stringify(record)).byteLength;
+	if (bytes > MAX_STORED_VALUE_BYTES) {
+		throw new ReportTooLargeError(`Report exceeds the maximum storable size (${bytes} of ${MAX_STORED_VALUE_BYTES} bytes).`);
+	}
 }
 
 function isStringArray(value: unknown): value is string[] {

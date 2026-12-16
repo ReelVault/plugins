@@ -401,4 +401,29 @@ describe("media request manager", () => {
 		const missing = await host.callRoute("DELETE", "/requests/does-not-exist-123", { user });
 		expect(missing.status).toBe(404);
 	});
+
+	test("drops corrupt and dangling ids from the index when they are met on read", async () => {
+		const host = createPluginTestHost();
+		const manager = new RequestsManager(host, config());
+		const valid = await manager.createRequest({ title: "Valid", mediaType: "movie" }, alice);
+
+		// A malformed value under its per-request key: invisible to reads, but its
+		// id must not squat in the index (and against the stored-requests cap) forever.
+		await host.storage.set("media_request_corrupt-1", { id: "corrupt-1" });
+		await host.storage.set("media_requests_index", [valid.id, "corrupt-1"]);
+
+		expect((await manager.listRequests()).map((request) => request.id)).toEqual([valid.id]);
+		expect(await host.storage.get("media_requests_index")).toEqual([valid.id]);
+
+		// The single-read path cleans up too.
+		await host.storage.set("media_request_corrupt-1", { id: "corrupt-1" });
+		await host.storage.set("media_requests_index", [valid.id, "corrupt-1"]);
+		expect(await manager.getRequestById("corrupt-1")).toBeNull();
+		expect(await host.storage.get("media_requests_index")).toEqual([valid.id]);
+
+		// An id in the index whose key is gone is dropped on the next indexed read.
+		await host.storage.set("media_requests_index", [valid.id, "ghost-1"]);
+		expect((await manager.getAllRequests()).map((request) => request.id)).toEqual([valid.id]);
+		expect(await host.storage.get("media_requests_index")).toEqual([valid.id]);
+	});
 });
