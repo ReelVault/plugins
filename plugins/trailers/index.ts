@@ -2,12 +2,21 @@ import { definePlugin, ok, route, t } from "@reelvault/sdk/plugin";
 import { config } from "./config";
 import { TrailersManager } from "./src/trailers-manager";
 
+/**
+ * Query values are bounded because every one of them can become a persistent cache key: an
+ * unbounded string would let one signed-in user grow this plugin's storage without limit.
+ */
+const MAX_ID_QUERY_CHARS = 256;
+const MAX_TITLE_QUERY_CHARS = 500;
+const MAX_TMDB_ID_QUERY_CHARS = 32;
+const MAX_YEAR_QUERY_CHARS = 8;
+
 const TrailerQuery = t.Object({
-	metadataId: t.Optional(t.String()),
-	title: t.Optional(t.String()),
+	metadataId: t.Optional(t.String({ maxLength: MAX_ID_QUERY_CHARS })),
+	title: t.Optional(t.String({ maxLength: MAX_TITLE_QUERY_CHARS })),
 	mediaType: t.Optional(t.Union([t.Literal("movie"), t.Literal("tv_show")])),
-	tmdbId: t.Optional(t.String()),
-	year: t.Optional(t.String()),
+	tmdbId: t.Optional(t.String({ maxLength: MAX_TMDB_ID_QUERY_CHARS })),
+	year: t.Optional(t.String({ maxLength: MAX_YEAR_QUERY_CHARS })),
 });
 
 export default definePlugin(config, {

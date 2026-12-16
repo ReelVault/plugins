@@ -1,10 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { MetadataItem } from "@reelvault/sdk/common";
 import type { ProviderMediaType } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
-import { TrailersManager, toStorageKey } from "../plugins/trailers/src/trailers-manager";
+import plugin from "../plugins/trailers/index";
+import { MAX_LOOKUP_ENTRIES, NO_TRAILER_TTL_MS, TrailersManager, toStorageKey } from "../plugins/trailers/src/trailers-manager";
 
 type Config = ConstructorParameters<typeof TrailersManager>[1];
+type Host = Parameters<NonNullable<typeof plugin.setup>>[0];
 
 const VIDEO = {
 	id: "v1",
@@ -188,5 +190,177 @@ describe("trailers manager", () => {
 		// under its own key instead of sharing one truncated entry.
 		expect(requested.filter((path) => path.startsWith("/3/search/"))).toHaveLength(4);
 		expect(await host.storage.list("trailer_title_")).toHaveLength(2);
+	});
+
+	test("caps the title/tmdb lookup cache", async () => {
+		const { manager, host } = await createManager();
+		for (let index = 0; index < MAX_LOOKUP_ENTRIES + 2; index += 1) {
+			await manager.getTrailer(undefined, { title: `lookup title ${index}` });
+		}
+
+		expect(await host.storage.list("trailer_title_")).toHaveLength(MAX_LOOKUP_ENTRIES);
+		expect(await host.storage.get("trailers_lookup_index")).toHaveLength(MAX_LOOKUP_ENTRIES);
+	});
+
+	test("evicts the oldest lookup entries first", async () => {
+		const { manager, host } = await createManager();
+		const titles = Array.from({ length: MAX_LOOKUP_ENTRIES + 2 }, (_, index) => `ordered title ${index}`);
+		for (const title of titles) await manager.getTrailer(undefined, { title });
+
+		const keys = titles.map((title) => toStorageKey("trailer_title", title));
+		expect(await host.storage.get(keys[0] ?? "")).toBeUndefined();
+		expect(await host.storage.get(keys[1] ?? "")).toBeUndefined();
+		expect(await host.storage.get(keys[2] ?? "")).toBeDefined();
+		expect(await host.storage.get(keys.at(-1) ?? "")).toBeDefined();
+	});
+
+	test("an expired no-trailer answer is looked up again and refreshed", async () => {
+		const title = "expired title";
+		const cacheKey = toStorageKey("trailer_title", title);
+		const expired = { noTrailer: true, checkedAt: new Date(Date.now() - NO_TRAILER_TTL_MS - 1).toISOString() };
+		const { manager, host } = await createManager({ [cacheKey]: expired });
+
+		expect(await manager.getTrailer(undefined, { title })).toBeNull();
+
+		// The lookup ran again and replaced the expired answer under the same key.
+		const stored: unknown = await host.storage.get(cacheKey);
+		expect(stored).toMatchObject({ noTrailer: true });
+		expect((stored as { checkedAt: string }).checkedAt).not.toBe(expired.checkedAt);
+	});
+
+	test("adopts stored lookup entries when the index is missing, empty or invalid", async () => {
+		const oldKeys = ["adopted a", "adopted b", "adopted c"].map((title) => toStorageKey("trailer_title", title));
+		const seeded: Record<string, unknown> = {};
+		for (const key of oldKeys) seeded[key] = { noTrailer: true, checkedAt: new Date().toISOString() };
+		const freshKey = toStorageKey("trailer_title", "fresh title");
+
+		for (const index of [undefined, [], ["not-a-lookup-key"]]) {
+			const { manager, host } = await createManager(index === undefined ? seeded : { ...seeded, trailers_lookup_index: index });
+			await manager.getTrailer(undefined, { title: "fresh title" });
+
+			const indexed = (await host.storage.get("trailers_lookup_index")) as string[];
+			expect(indexed).toContain(freshKey);
+			for (const key of oldKeys) expect(indexed).toContain(key);
+		}
+	});
+
+	test("a failed lookup cache write is logged and does not fail the response", async () => {
+		const { manager, host } = await createManager();
+		const cacheKey = toStorageKey("trailer_title", "unwritable title");
+		const warn = spyOn(host.logger, "warn");
+		const originalSet = host.storage.set.bind(host.storage);
+		host.storage.set = (key, value) => {
+			if (key === cacheKey) return Promise.reject(new Error("injected storage failure"));
+			return originalSet(key, value);
+		};
+
+		expect(await manager.getTrailer(undefined, { title: "unwritable title" })).toBeNull();
+
+		expect(warn).toHaveBeenCalledWith("Failed to store the trailer lookup cache entry", expect.objectContaining({ cacheKey }));
+		host.storage.set = originalSet;
+		expect(await host.storage.get(cacheKey)).toBeUndefined();
+	});
+
+	test("a delayed lookup write cannot outlive its index slot", async () => {
+		const { manager, host } = await createManager();
+		const delayedKey = toStorageKey("trailer_title", "delayed title");
+		const originalSet = host.storage.set.bind(host.storage);
+		const gate = Promise.withResolvers<void>();
+		const reached = Promise.withResolvers<void>();
+		host.storage.set = async (key, value) => {
+			if (key === delayedKey) {
+				reached.resolve();
+				await gate.promise;
+			}
+			return originalSet(key, value);
+		};
+
+		const delayed = manager.getTrailer(undefined, { title: "delayed title" });
+		await reached.promise;
+		// Overflow the cache while the delayed value is not yet written; its key is
+		// not indexed yet, so it cannot be evicted before the value exists.
+		for (let index = 0; index < MAX_LOOKUP_ENTRIES + 1; index += 1) {
+			await manager.getTrailer(undefined, { title: `racing title ${index}` });
+		}
+		gate.resolve();
+		expect(await delayed).toBeNull();
+		host.storage.set = originalSet;
+
+		const values = await host.storage.list("trailer_title_");
+		const indexed = (await host.storage.get("trailers_lookup_index")) as string[];
+		expect(values).toHaveLength(MAX_LOOKUP_ENTRIES);
+		expect(indexed).toHaveLength(MAX_LOOKUP_ENTRIES);
+		// No value exists that the index does not know about (the orphan race).
+		expect(new Set(values)).toEqual(new Set(indexed));
+	});
+
+	test("a metadata id the host does not know is not used as a cache key", async () => {
+		const { manager, host } = await createManager();
+		for (let index = 0; index < 300; index += 1) {
+			expect(await manager.getTrailer(`unknown-${index}`)).toBeNull();
+		}
+
+		expect(await host.storage.list("trailer_meta_")).toEqual([]);
+		expect(await manager.getStats()).toEqual({ cachedCount: 0, moviesCount: 0, showsCount: 0 });
+
+		// With a title the lookup still runs, under the bounded title key instead.
+		await manager.getTrailer("unknown-1", { title: "Real title" });
+		expect(await host.storage.list("trailer_meta_")).toEqual([]);
+		expect(await host.storage.get(toStorageKey("trailer_title", "Real title"))).toBeDefined();
+	});
+
+	test("a no-trailer answer never overwrites a trailer cached concurrently", async () => {
+		const { manager, host } = await createManager();
+		const cacheKey = "trailer_meta_meta-2";
+		const cachedTrailer = { metadataId: "meta-2", mediaType: "movie", trailerKey: "k1" };
+		await host.storage.set(cacheKey, cachedTrailer);
+		await host.storage.set("trailers_counts", { moviesCount: 1, showsCount: 0, cachedCount: 1 });
+
+		// The first cache read misses (the race), the counts update's re-check sees the trailer.
+		const originalGet = host.storage.get.bind(host.storage);
+		let firstRead = true;
+		host.storage.get = (key: string) => {
+			if (key === cacheKey && firstRead) {
+				firstRead = false;
+				return Promise.resolve(undefined);
+			}
+			return originalGet(key);
+		};
+
+		expect(await manager.getTrailer("meta-2")).toBeNull();
+		host.storage.get = originalGet;
+
+		expect(await host.storage.get(cacheKey)).toEqual(cachedTrailer);
+		expect(await manager.getStats()).toEqual({ cachedCount: 1, moviesCount: 1, showsCount: 0 });
+	});
+
+	test("the route schema bounds every user-controlled query string", async () => {
+		const config: Config = { apiKey: "test-key", preferredLanguage: "en-US" };
+		const host = createPluginTestHost({
+			capabilities: {
+				declared: ["httpRoute", "storage", "httpFetch", "metadataRead"],
+				granted: ["httpRoute", "storage", "httpFetch", "metadataRead"],
+			},
+			config,
+		});
+		Object.assign(host.http, { fetch: (input: string | URL) => tmdbResponse(String(input), []) });
+		await plugin.setup(host as unknown as Host);
+		const user = { id: "alice", role: "user", profileId: "alice-profile" };
+
+		const oversized: Array<Record<string, string>> = [
+			{ metadataId: "x".repeat(257) },
+			{ title: "x".repeat(501) },
+			{ tmdbId: "1".repeat(33) },
+			{ year: "2".repeat(9) },
+		];
+		for (const query of oversized) {
+			await expect(host.callRoute("GET", "/trailer", { user, query })).rejects.toMatchObject({
+				code: "plugin.route_request_invalid",
+			});
+		}
+
+		// At the cap the request reaches the handler instead of being rejected by the schema.
+		const accepted = await host.callRoute("GET", "/trailer", { user, query: { title: "x".repeat(500) } });
+		expect(accepted.status).toBe(200);
 	});
 });

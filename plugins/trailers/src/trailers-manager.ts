@@ -7,6 +7,14 @@ const COUNTS_KEY = "trailers_counts";
 /** Where earlier versions kept every cached trailer id; dropped once the counts are recountable without it. */
 const LEGACY_INDEX_KEY = "trailers_index";
 /**
+ * Title- and tmdb-keyed lookups come from user-controlled query strings, so they are kept in a
+ * bounded index (newest first, like the webhooks delivery log): entries past the cap are evicted.
+ * Metadata-keyed trailers are counted instead and follow the library's own size.
+ */
+const LOOKUP_INDEX_KEY = "trailers_lookup_index";
+export const MAX_LOOKUP_ENTRIES = 200;
+const LOOKUP_KEY_PREFIXES = ["trailer_title_", "trailer_tmdb_"] as const;
+/**
  * This plugin's storage-key budget (the host allows 128; keys cached by earlier versions were cut at
  * 100, so that form stays reachable). Longer raw keys keep a hash of the full input instead of
  * colliding after truncation.
@@ -82,6 +90,18 @@ function isTrailerCounts(value: unknown): value is TrailerCounts {
 	);
 }
 
+/** A key the bounded lookup index may hold: one of this plugin's title/tmdb cache keys, within the key budget. */
+function isLookupKey(value: unknown): value is string {
+	return (
+		typeof value === "string" && value.length <= MAX_STORAGE_KEY_LENGTH && LOOKUP_KEY_PREFIXES.some((prefix) => value.startsWith(prefix))
+	);
+}
+
+/** The stored lookup index, ignoring anything that is not one of this plugin's title/tmdb cache keys. */
+function lookupIndexKeys(value: unknown): string[] {
+	return Array.isArray(value) ? value.filter((key) => isLookupKey(key)) : [];
+}
+
 /** True while a remembered "no trailer" answer is younger than NO_TRAILER_TTL_MS. */
 export function isFreshNoTrailerEntry(value: unknown, now = Date.now()): boolean {
 	if (!isNoTrailerEntry(value)) return false;
@@ -112,6 +132,8 @@ interface ResolvedTrailerContext {
 	mediaType: ProviderMediaType;
 	tmdbId: number | undefined;
 	year: number | undefined;
+	/** True only when the host actually knows metadataId: a made-up id must not become a cache key. */
+	metadataFound: boolean;
 }
 
 export class TrailersManager {
@@ -131,12 +153,15 @@ export class TrailersManager {
 	async getTrailer(metadataId?: string, options?: TrailerQueryOptions): Promise<TrailerInfo | null> {
 		// 1. Resolve metadata from host if metadataId provided
 		const context = await this.resolveContext(metadataId, options);
-		if (!(context.title || context.tmdbId || metadataId)) {
+		// A metadata id the host does not know is no cache key: arbitrary ids would
+		// otherwise grow the store one row per request. Title/tmdbId still serve the lookup.
+		const resolvedMetadataId = context.metadataFound ? metadataId : undefined;
+		if (!(context.title || context.tmdbId || resolvedMetadataId)) {
 			return null;
 		}
 
 		// 2. Check persistent storage cache
-		const cacheKey = this.buildCacheKey(metadataId, context.tmdbId, context.title);
+		const cacheKey = this.buildCacheKey(resolvedMetadataId, context.tmdbId, context.title);
 		const storedCache = await this.host.storage.get(cacheKey);
 		const cached = isTrailerInfo(storedCache) ? storedCache : null;
 		if (cached) {
@@ -144,12 +169,14 @@ export class TrailersManager {
 		}
 
 		// A recent "no trailer" answer stands until it expires, so TMDB is not searched again for it.
+		// An expired answer is not deleted separately: the discovery below overwrites it under the
+		// same key, and the bounded lookup index keeps entries that are never asked for again small.
 		if (isFreshNoTrailerEntry(storedCache)) {
 			return null;
 		}
 
 		// 3. Search TMDB if ID is missing
-		const trailer = await this.discoverTrailer(context, metadataId, cacheKey);
+		const trailer = await this.discoverTrailer(context, resolvedMetadataId, cacheKey);
 		return trailer;
 	}
 
@@ -215,7 +242,7 @@ export class TrailersManager {
 			});
 			await this.sweepLegacyIndex();
 		} else {
-			await this.host.storage.set(cacheKey, trailerInfo);
+			await this.writeLookupEntry(cacheKey, trailerInfo);
 		}
 
 		return trailerInfo;
@@ -224,9 +251,88 @@ export class TrailersManager {
 	/** Stores the "no trailer" answer with its time, so the lookup is skipped until the entry expires. */
 	private async rememberNoTrailer(cacheKey: string): Promise<null> {
 		const entry: NoTrailerEntry = { noTrailer: true, checkedAt: new Date().toISOString() };
-		await this.host.storage.set(cacheKey, entry);
+		if (isLookupKey(cacheKey)) {
+			await this.writeLookupEntry(cacheKey, entry);
+		} else {
+			// Metadata-keyed answers go through the counts update too: a concurrent
+			// discovery may have just cached a trailer under this key, which must
+			// not be overwritten (the counts would keep counting a trailer that is
+			// no longer stored). The nested keys are distinct from COUNTS_KEY.
+			await this.host.storage.update(COUNTS_KEY, async (current) => {
+				const counts = isTrailerCounts(current) ? current : await this.recountCounts();
+				if (isTrailerInfo(await this.host.storage.get(cacheKey))) return counts;
+				await this.host.storage.set(cacheKey, entry);
+				return counts;
+			});
+		}
 
 		return null;
+	}
+
+	/**
+	 * Bounded write for the user-controlled title/tmdb cache: the value is stored
+	 * first, then its key moves to the front of the lookup index and entries past
+	 * the cap are evicted. Storing before indexing means an evicted key always has
+	 * a value behind it -- a delayed write can never outlive its index slot as an
+	 * orphan. Best-effort like the webhooks delivery log: a cache failure is logged
+	 * (and a stored value the index could not take is removed again) while the
+	 * trailer response still succeeds.
+	 */
+	private async writeLookupEntry(cacheKey: string, value: TrailerInfo | NoTrailerEntry): Promise<void> {
+		let stored = false;
+		try {
+			await this.host.storage.set(cacheKey, value);
+			stored = true;
+			const existing = await this.readLookupIndex();
+			let evicted: string[] = [];
+			await this.host.storage.update(LOOKUP_INDEX_KEY, (storedIndex) => {
+				const indexed = lookupIndexKeys(storedIndex);
+				const current = indexed.length > 0 ? indexed : existing;
+				const combined = [cacheKey, ...current.filter((key) => key !== cacheKey)];
+				evicted = combined.slice(MAX_LOOKUP_ENTRIES);
+				return combined.slice(0, MAX_LOOKUP_ENTRIES);
+			});
+			// Evicted keys are cleanup only: an orphan stays invisible once it left the index.
+			await Promise.allSettled(evicted.map((key) => this.host.storage.delete(key)));
+		} catch (error) {
+			// Do not leave a value behind that the index does not know about; a
+			// concurrent writer may have indexed it in the meantime, so check first.
+			if (stored) await this.removeUnindexedEntry(cacheKey);
+			this.host.logger.warn("Failed to store the trailer lookup cache entry", {
+				cacheKey,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	private async removeUnindexedEntry(cacheKey: string): Promise<void> {
+		try {
+			if (lookupIndexKeys(await this.host.storage.get(LOOKUP_INDEX_KEY)).includes(cacheKey)) return;
+			await this.host.storage.delete(cacheKey);
+		} catch (error) {
+			this.host.logger.warn("Failed to roll back the trailer lookup cache entry", {
+				cacheKey,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	/**
+	 * The lookup index. An absent, empty or invalid index says nothing about the
+	 * entries cached by earlier versions (or left by an evicted key), so the keys
+	 * that are actually stored are adopted, bounded by the cap; the following
+	 * update persists the list.
+	 */
+	private async readLookupIndex(): Promise<string[]> {
+		const stored = await this.host.storage.get(LOOKUP_INDEX_KEY);
+		const indexed = lookupIndexKeys(stored);
+		if (indexed.length > 0) return indexed;
+
+		const listed = await Promise.all(LOOKUP_KEY_PREFIXES.map((prefix) => this.host.storage.list(prefix)));
+		return listed
+			.flat()
+			.filter((key) => isLookupKey(key))
+			.slice(0, MAX_LOOKUP_ENTRIES);
 	}
 
 	private async resolveContext(metadataId: string | undefined, options?: TrailerQueryOptions): Promise<ResolvedTrailerContext> {
@@ -234,11 +340,13 @@ export class TrailersManager {
 		let mediaType: ProviderMediaType = options?.mediaType === "tv_show" ? "tv_show" : "movie";
 		let tmdbId = options?.tmdbId;
 		let year = options?.year;
+		let metadataFound = false;
 
 		if (metadataId) {
 			try {
 				const metadata = await this.host.metadata.get(metadataId);
 				if (metadata) {
+					metadataFound = true;
 					title = metadata.title || title;
 					mediaType = metadata.type === "tv_show" ? "tv_show" : "movie";
 					if (metadata.releaseDate) {
@@ -261,7 +369,7 @@ export class TrailersManager {
 			}
 		}
 
-		return { title, mediaType, tmdbId, year };
+		return { title, mediaType, tmdbId, year, metadataFound };
 	}
 
 	private buildCacheKey(metadataId: string | undefined, tmdbId: number | undefined, title: string | undefined): string {

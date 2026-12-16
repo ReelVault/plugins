@@ -187,7 +187,7 @@ export function checkSource(text: string, file: string, declared: ReadonlySet<st
 		const token = tokens[index];
 		if (token === undefined || ALLOW_PATTERN.test(lines[token.line - 1] ?? "")) continue;
 
-		const forbidden = forbiddenMessage(tokens, index);
+		const forbidden = forbiddenMessage(tokens, index, aliases);
 		if (forbidden !== undefined) {
 			add(file, token.line, "error", "FORBIDDEN_API", forbidden);
 			continue;
@@ -513,7 +513,7 @@ function isCallAt(tokens: TokenList, cursor: number): boolean {
 	return isPunctuation(tokens[index], "(");
 }
 
-function forbiddenMessage(tokens: TokenList, index: number): string | undefined {
+function forbiddenMessage(tokens: TokenList, index: number, aliases: ReadonlyMap<string, HostAlias>): string | undefined {
 	const token = tokens[index];
 	if (token === undefined) return undefined;
 	const previous = tokens[index - 1];
@@ -523,7 +523,8 @@ function forbiddenMessage(tokens: TokenList, index: number): string | undefined 
 	const globalForbidden = forbiddenGlobalMessage(tokens, index);
 	if (globalForbidden !== undefined) return globalForbidden;
 
-	if (isName(token, "fetch") && isCall && isBare) return "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)";
+	if (isName(token, "fetch") && isCall && isBare && !isHostFetchAlias(aliases, token.text, index))
+		return "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)";
 	if (isName(token, "eval") && isCall && isBare) return "eval( is not allowed; use declarative schema nodes";
 	if (isName(token, "new") && isName(tokens[index + 1], "Function") && isCallAt(tokens, index + 2))
 		return "new Function( is not allowed; use declarative schema nodes";
@@ -543,6 +544,13 @@ function forbiddenMessage(tokens: TokenList, index: number): string | undefined 
 	}
 
 	return undefined;
+}
+
+/** True when the called `fetch` was bound from the host (`const { fetch } = host.http`), so it is not the global. */
+function isHostFetchAlias(aliases: ReadonlyMap<string, HostAlias>, name: string, callIndex: number): boolean {
+	const alias = aliases.get(name);
+
+	return alias?.method === "fetch" && callIndex > alias.sourceIndex;
 }
 
 /**
@@ -650,13 +658,13 @@ interface HostAlias {
  * (not a call), with an optional `: Type` annotation before the `=`, an
  * optional `as Type` cast or `satisfies Type` check after the path, and the
  * assignment ending at a statement boundary (`; , ) ] }` or the end of the
- * line). Aliases are
+ * line). Plain destructuring from a host namespace (`const { fetch } = host.http`)
+ * binds the same aliases as the equivalent member assignments. Aliases are
  * file-global after their assignment (the last assignment wins): shadowing
- * and reassignment are not tracked. Deliberately narrow -- destructuring
- * (`const { http } = host`), values passed through parameters or returned
- * from helpers, and computed non-literal keys are not tracked; those
- * references stay unchecked, like any other indirect access the token scan
- * cannot resolve.
+ * and reassignment are not tracked. Deliberately narrow -- values passed
+ * through parameters or returned from helpers, computed keys, nested patterns
+ * and rest elements are not tracked; those references stay unchecked, like any
+ * other indirect access the token scan cannot resolve.
  */
 interface HostAliasScan {
 	readonly aliases: ReadonlyMap<string, HostAlias>;
@@ -664,41 +672,161 @@ interface HostAliasScan {
 	readonly hostTokenIndexes: ReadonlySet<number>;
 }
 
+/** One name bound by an alias assignment; `key` is the destructured property, absent for `const f = ...`. */
+interface AliasBinding {
+	readonly name: string;
+	readonly key: string | undefined;
+	readonly sourceIndex: number;
+}
+
 function hostAliases(tokens: TokenList): HostAliasScan {
 	const aliases = new Map<string, HostAlias>();
 	const hostTokenIndexes = new Set<number>();
 	for (let index = 0; index < tokens.length; index += 1) {
 		const token = tokens[index];
-		if (token?.kind !== "name") continue;
-		if (isPunctuation(tokens[index - 1], ".") || isPunctuation(tokens[index - 1], "?")) continue;
+		if (token === undefined) continue;
 
-		let cursor = index + 1;
-		if (isPunctuation(tokens[cursor], ":")) cursor = skipTypeTokens(tokens, cursor + 1);
+		const bindings = aliasBindings(tokens, index);
+		if (bindings === undefined) continue;
+
+		let cursor = bindings.after;
 		if (!(isPunctuation(tokens[cursor], "=") && isName(tokens[cursor + 1], "host"))) continue;
 		const hostIndex = cursor + 1;
-		cursor += 2;
 
-		const segments: string[] = [];
-		while (segments.length < 3) {
-			const segment = readHostSegment(tokens, cursor);
-			if (segment === undefined) break;
-			segments.push(segment.name);
-			cursor = segment.next;
-		}
-		if (segments.length === 0) continue;
+		const path = readHostPath(tokens, hostIndex + 1);
+		if (path.segments.length === 0) continue;
+		cursor = path.next;
 		while (isName(tokens[cursor], "as") || isName(tokens[cursor], "satisfies")) cursor = skipTypeTokens(tokens, cursor + 1);
 		// Only a completed assignment counts: a call, a longer path, or a type
 		// argument list belongs to a different expression.
 		if (!isAssignmentBoundary(tokens, cursor)) continue;
 
-		const alias = resolveHostAlias(segments, index);
-		if (alias !== undefined) {
-			aliases.set(token.text, alias);
+		const base = resolveHostAlias(path.segments, index);
+		if (base === undefined) continue;
+		for (const binding of bindings.list) {
+			const alias =
+				binding.key === undefined
+					? { ...base, sourceIndex: binding.sourceIndex }
+					: resolveDestructuredAlias(base, binding.key, binding.sourceIndex);
+			if (alias === undefined) continue;
+			aliases.set(binding.name, alias);
 			hostTokenIndexes.add(hostIndex);
 		}
 	}
 
 	return { aliases, hostTokenIndexes };
+}
+
+/** The names bound at `index` (a plain name or a destructuring pattern), and where the assignment's `=` may start. */
+function aliasBindings(tokens: TokenList, index: number): { list: AliasBinding[]; after: number } | undefined {
+	const token = tokens[index];
+	if (token === undefined) return undefined;
+
+	if (token.kind === "name" && !isPunctuation(tokens[index - 1], ".") && !isPunctuation(tokens[index - 1], "?")) {
+		const after = isPunctuation(tokens[index + 1], ":") ? skipTypeTokens(tokens, index + 2) : index + 1;
+		return { list: [{ name: token.text, key: undefined, sourceIndex: index }], after };
+	}
+
+	if (!isPunctuation(token, "}")) return undefined;
+	// Only a `}` ending a destructuring assignment can bind aliases; checking the
+	// assignment first keeps the backward brace scan off ordinary closing braces
+	// (deeply nested objects would otherwise make it quadratic).
+	const after = isPunctuation(tokens[index + 1], ":") ? skipTypeTokens(tokens, index + 2) : index + 1;
+	if (!(isPunctuation(tokens[after], "=") && isName(tokens[after + 1], "host"))) return undefined;
+	const open = matchingOpenBrace(tokens, index);
+	if (open === undefined) return undefined;
+	const list = destructuredBindings(tokens, open, index);
+	if (list.length === 0) return undefined;
+
+	return { list, after };
+}
+
+/** The `{` matching the `}` at `closeIndex`, counting nested object patterns. */
+function matchingOpenBrace(tokens: TokenList, closeIndex: number): number | undefined {
+	let depth = 0;
+	for (let index = closeIndex; index >= 0; index -= 1) {
+		const token = tokens[index];
+		if (isPunctuation(token, "}")) depth += 1;
+		else if (isPunctuation(token, "{")) {
+			depth -= 1;
+			if (depth === 0) return index;
+		}
+	}
+
+	return undefined;
+}
+
+/** The plain property bindings of a destructuring pattern (`{ fetch }` / `{ fetch: f }`); rest and nested patterns are skipped. */
+function destructuredBindings(tokens: TokenList, openIndex: number, closeIndex: number): AliasBinding[] {
+	const bindings: AliasBinding[] = [];
+	let depth = 0;
+	let start = openIndex + 1;
+	for (let index = openIndex + 1; index <= closeIndex; index += 1) {
+		const token = tokens[index];
+		if (index < closeIndex && token !== undefined) {
+			if (isPunctuation(token, "(") || isPunctuation(token, "[") || isPunctuation(token, "{")) {
+				depth += 1;
+				continue;
+			}
+			if (isPunctuation(token, ")") || isPunctuation(token, "]") || isPunctuation(token, "}")) {
+				depth -= 1;
+				continue;
+			}
+		}
+		if (depth !== 0 || (index !== closeIndex && !isPunctuation(token, ","))) continue;
+
+		const binding = readBinding(tokens, start, index);
+		if (binding !== undefined) bindings.push(binding);
+		start = index + 1;
+	}
+
+	return bindings;
+}
+
+/** One pattern entry: a name/string key, optionally renamed with `: name`; a rest element or nested pattern yields nothing. */
+function readBinding(tokens: TokenList, start: number, end: number): AliasBinding | undefined {
+	if (isPunctuation(tokens[start], ".") || start >= end) return undefined;
+	const first = tokens[start];
+	let key: string | undefined;
+	if (first?.kind === "name") key = first.text;
+	else if (first?.kind === "string") key = first.value;
+	if (key === undefined) return undefined;
+
+	if (isPunctuation(tokens[start + 1], ":")) {
+		const name = tokens[start + 2];
+		if (name?.kind !== "name" || start + 2 >= end) return undefined;
+
+		return { name: name.text, key, sourceIndex: start + 2 };
+	}
+
+	if (first?.kind !== "name") return undefined;
+
+	return { name: first.text, key, sourceIndex: start };
+}
+
+/** The alias a destructured property binds: `{ fetch } = host.http` is `fetch = host.http.fetch`. */
+function resolveDestructuredAlias(base: HostAlias, property: string, sourceIndex: number): HostAlias | undefined {
+	if (base.method !== undefined) return undefined;
+	if (Object.hasOwn(HOST_CAPABILITIES, `${base.namespace}.${property}`)) {
+		return { namespace: `${base.namespace}.${property}`, method: undefined, sourceIndex };
+	}
+	if (!knownHostMethod(base.namespace, property)) return undefined;
+
+	return { namespace: base.namespace, method: property, sourceIndex };
+}
+
+/** Up to three `.name` / `["name"]` segments of a host path starting at `cursor`. */
+function readHostPath(tokens: TokenList, cursor: number): { segments: string[]; next: number } {
+	const segments: string[] = [];
+	let index = cursor;
+	while (segments.length < 3) {
+		const segment = readHostSegment(tokens, index);
+		if (segment === undefined) break;
+		segments.push(segment.name);
+		index = segment.next;
+	}
+
+	return { segments, next: index };
 }
 
 /**
@@ -910,10 +1038,14 @@ function isValueContext(tokens: TokenList, index: number): boolean {
 	if (previous === undefined) return false;
 	if (isName(previous, "return") || isName(previous, "yield")) return true;
 	if (isPunctuation(previous, "(")) {
-		// The parens of an if/while/switch/for test only read the reference, never invoke it.
-		const beforeParen = tokens[index - 2];
+		// The parens of an if/while/switch/for test only read the reference, never
+		// invoke it -- unless the parenthesized reference itself is called:
+		// `if ((host.http.fetch)(url))`. Parenthesized tests may nest.
+		let open = index - 1;
+		while (isPunctuation(tokens[open - 1], "(")) open -= 1;
+		const beforeParen = tokens[open - 1];
 		if (isName(beforeParen, "if") || isName(beforeParen, "while") || isName(beforeParen, "switch") || isName(beforeParen, "for"))
-			return false;
+			return isInvokedAfterParens(tokens, index - 1);
 
 		return true;
 	}
@@ -923,6 +1055,30 @@ function isValueContext(tokens: TokenList, index: number): boolean {
 
 	// An arrow body: `() => host.http.fetch`.
 	return isPunctuation(previous, ">") && isPunctuation(tokens[index - 2], "=");
+}
+
+/**
+ * True when the parenthesized expression opened at `openIndex` is invoked right
+ * after it closes -- `(host.http.fetch)(url)` or `(host.http.fetch)?.()`.
+ */
+function isInvokedAfterParens(tokens: TokenList, openIndex: number): boolean {
+	let depth = 0;
+	for (let index = openIndex; index < tokens.length; index += 1) {
+		const token = tokens[index];
+		if (token === undefined) return false;
+		if (isPunctuation(token, "(") || isPunctuation(token, "[") || isPunctuation(token, "{")) depth += 1;
+		else if (isPunctuation(token, ")") || isPunctuation(token, "]") || isPunctuation(token, "}")) {
+			depth -= 1;
+			if (depth > 0) continue;
+
+			const next = index + 1;
+			if (isPunctuation(tokens[next], "(")) return true;
+
+			return isPunctuation(tokens[next], "?") && isPunctuation(tokens[next + 1], ".") && isPunctuation(tokens[next + 2], "(");
+		}
+	}
+
+	return false;
 }
 
 /**

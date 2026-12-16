@@ -525,6 +525,9 @@ describe("check-plugin", () => {
 		for (const source of [
 			'const h = host.http;\nawait h.fetch("https://example.com");\n',
 			'const f = host.http.fetch;\nawait f("https://example.com");\n',
+			// Destructuring binds the same host method; the call is not the global fetch.
+			'const { fetch } = host.http;\nawait fetch("https://example.com");\n',
+			'const { fetch: f } = host.http;\nawait f("https://example.com");\n',
 		]) {
 			write("index.ts", source);
 
@@ -536,8 +539,13 @@ describe("check-plugin", () => {
 		}
 
 		write("plugin.json", manifest({ capabilities: ["httpFetch"] }));
-		write("index.ts", 'const h = host.http;\nawait h.fetch("https://example.com");\n');
-		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+		for (const source of [
+			'const h = host.http;\nawait h.fetch("https://example.com");\n',
+			'const { fetch } = host.http;\nawait fetch("https://example.com");\n',
+		]) {
+			write("index.ts", source);
+			expect(summary(await runCheckPlugin({ dir })), source).toEqual([[...TESTS_MISSING]]);
+		}
 	});
 
 	test("checks host calls through optional-call, annotated, cast and semicolon-free alias forms", async () => {
@@ -645,12 +653,21 @@ describe("check-plugin", () => {
 		for (const source of [
 			"const x = host.http.fetch ?? fallback;\n",
 			"if (host.http.fetch) {}\n",
+			"if ((host.http.fetch)) {}\n",
 			"while (host.http.fetch) {}\n",
+			"while (((host.http.fetch))) {}\n",
 			"switch (host.http.fetch) {}\n",
 		]) {
 			write("index.ts", source);
 			expect(summary(await runCheckPlugin({ dir })), source).toEqual([[...TESTS_MISSING]]);
 		}
+
+		// A parenthesized reference that is then called is still an invocation.
+		write("index.ts", "if ((host.http.fetch)(url)) {}\n");
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([
+			["HOST_CAPABILITY_UNDECLARED", "host.http.fetch requires capability 'httpFetch' which is not declared in plugin.json"],
+			[...TESTS_MISSING],
+		]);
 
 		// Handing the method over as a ternary branch value is still a passed-as-value use.
 		write("index.ts", "const x = cond ? host.http.fetch : fallback;\n");

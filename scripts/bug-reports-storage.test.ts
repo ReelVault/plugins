@@ -238,7 +238,7 @@ describe("bug report storage", () => {
 		expect(reopened.resolvedAt).toBeUndefined();
 	});
 
-	test("refuses oversized free-text fields with 400 and notifies admins in English", async () => {
+	test("refuses oversized free-text fields with 400 and names the refused field", async () => {
 		const host = createPluginTestHost({
 			capabilities: {
 				declared: ["httpRoute", "storage", "jobs", "notification"],
@@ -249,21 +249,29 @@ describe("bug report storage", () => {
 		await plugin.setup(host as unknown as Host);
 		const user = { id: "alice", role: "user", profileId: "alice-profile" };
 
-		for (const body of [
-			{ title: "x".repeat(501) },
-			{ title: "Ok", description: "x".repeat(2_001) },
-			{ title: "Ok", pageUrl: "x".repeat(2_049) },
-			{ title: "Ok", mediaTitle: "x".repeat(501) },
-			{ title: "Ok", mediaId: "x".repeat(257) },
-			{ title: "Ok", deviceInfo: { browser: "x".repeat(513) } },
-			{ title: "Ok", deviceInfo: { os: "x".repeat(513) } },
-			{ title: "Ok", deviceInfo: { screenResolution: "x".repeat(513) } },
-			{ title: "Ok", deviceInfo: { language: "x".repeat(513) } },
-			{ title: "Ok", deviceInfo: { userAgent: "x".repeat(513) } },
-			{ title: "Ok", deviceInfo: { userAgent: "x".repeat(100_000) } },
-		]) {
+		const cases: Array<[unknown, string]> = [
+			["not an object", "The request body must be a JSON object."],
+			[{}, "The 'title' field is required."],
+			[{ title: "   " }, "The 'title' field is required."],
+			[{ title: "x".repeat(501) }, "The 'title' field must be at most 500 characters."],
+			[{ title: "Ok", description: "x".repeat(2_001) }, "The 'description' field must be at most 2000 characters."],
+			[{ title: "Ok", pageUrl: "x".repeat(2_049) }, "The 'pageUrl' field must be at most 2048 characters."],
+			[{ title: "Ok", mediaTitle: "x".repeat(501) }, "The 'mediaTitle' field must be at most 500 characters."],
+			[{ title: "Ok", mediaId: "x".repeat(257) }, "The 'mediaId' field must be at most 256 characters."],
+			[{ title: "Ok", deviceInfo: { browser: "x".repeat(513) } }, "The 'deviceInfo.browser' field must be at most 512 characters."],
+			[{ title: "Ok", deviceInfo: { os: "x".repeat(513) } }, "The 'deviceInfo.os' field must be at most 512 characters."],
+			[
+				{ title: "Ok", deviceInfo: { screenResolution: "x".repeat(513) } },
+				"The 'deviceInfo.screenResolution' field must be at most 512 characters.",
+			],
+			[{ title: "Ok", deviceInfo: { language: "x".repeat(513) } }, "The 'deviceInfo.language' field must be at most 512 characters."],
+			[{ title: "Ok", deviceInfo: { userAgent: "x".repeat(513) } }, "The 'deviceInfo.userAgent' field must be at most 512 characters."],
+			[{ title: "Ok", deviceInfo: { userAgent: "x".repeat(100_000) } }, "The 'deviceInfo.userAgent' field must be at most 512 characters."],
+		];
+		for (const [body, message] of cases) {
 			const response = await host.callRoute("POST", "/reports", { user, body });
-			expect(response.status, JSON.stringify(Object.keys(body))).toBe(400);
+			expect(response.status, message).toBe(400);
+			expect(response.body, message).toMatchObject({ code: "bug_reports.invalid_report", error: message });
 		}
 
 		const accepted = await host.callRoute("POST", "/reports", {

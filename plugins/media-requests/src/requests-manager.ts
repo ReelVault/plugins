@@ -341,8 +341,58 @@ export class RequestsManager {
 	private async readIndex(): Promise<string[]> {
 		await this.ensureMigrated();
 		const stored = await this.host.storage.get(INDEX_KEY);
+		if (isStringArray(stored) && stored.length > 0) return stored;
 
-		return isStringArray(stored) ? stored : [];
+		// A corrupt (or wiped) index must not orphan the requests behind their
+		// per-request keys: rebuild the id list from the keys that are actually
+		// stored, and persist it so later reads take the fast path again. The
+		// sweep in readRequests drops ids whose entries no longer validate.
+		const keys = await this.host.storage.list(REQUEST_KEY_PREFIX);
+		const ids = keys
+			.filter((key) => key.startsWith(REQUEST_KEY_PREFIX))
+			.map((key) => key.slice(REQUEST_KEY_PREFIX.length))
+			.filter((id) => id !== "" && this.requestKey(id).length <= 128);
+		const capped = await this.capRebuiltIds(ids);
+		if (capped.length === 0) return [];
+
+		try {
+			// Merge, never replace: a concurrent create may have appended its id
+			// between the read above and this write. The merge keeps current ids
+			// first, so the concurrent request wins the cap over rebuilt ones.
+			await this.host.storage.update(INDEX_KEY, (current) => mergeIds(current, capped).slice(0, MAX_STORED_REQUESTS));
+		} catch (error) {
+			this.host.logger.warn("Failed to persist the rebuilt media request index", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+
+		return capped;
+	}
+
+	/**
+	 * The rebuilt ids capped to the index budget. More stored keys than the cap can
+	 * only exist after a corrupt/wiped index; the newest requests by createdAt are
+	 * kept (id breaks ties) so the survivors are deterministic instead of depending
+	 * on the host's key order. Unreadable entries are dropped here; readRequests
+	 * also sweeps them out of the index.
+	 */
+	private async capRebuiltIds(ids: readonly string[]): Promise<string[]> {
+		if (ids.length <= MAX_STORED_REQUESTS) return [...ids];
+
+		const entries: Array<{ id: string; createdAt: string }> = [];
+		for (let start = 0; start < ids.length; start += READ_BATCH_SIZE) {
+			const batch = await Promise.all(
+				ids.slice(start, start + READ_BATCH_SIZE).map(async (id) => ({ id, entry: await this.readRequestEntry(id) })),
+			);
+			for (const { id, entry } of batch) {
+				if (entry.request) entries.push({ id, createdAt: entry.request.createdAt });
+			}
+		}
+
+		return entries
+			.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
+			.slice(0, MAX_STORED_REQUESTS)
+			.map((entry) => entry.id);
 	}
 
 	/** Moves requests kept by earlier versions into per-request keys once. Every caller shares that run, so no write can interleave with it. */

@@ -446,4 +446,83 @@ describe("media request manager", () => {
 		expect((await manager.getAllRequests()).map((request) => request.id)).toEqual([valid.id]);
 		expect(await host.storage.get("media_requests_index")).toEqual([valid.id]);
 	});
+
+	test("rebuilds a corrupt or wiped index from the per-request keys instead of orphaning every request", async () => {
+		const host = createPluginTestHost();
+		const manager = new RequestsManager(host, config());
+		const first = await manager.createRequest({ title: "First", mediaType: "movie" }, alice);
+		const second = await manager.createRequest({ title: "Second", mediaType: "movie" }, bob);
+
+		await host.storage.set("media_requests_index", "corrupt");
+		expect((await manager.getAllRequests()).map((request) => request.id).toSorted()).toEqual([first.id, second.id].toSorted());
+		let rebuilt: unknown = await host.storage.get("media_requests_index");
+		expect(rebuilt).toHaveLength(2);
+		expect(rebuilt).toContain(first.id);
+		expect(rebuilt).toContain(second.id);
+
+		// An empty index is rebuilt the same way; a wiped one (missing key) too.
+		await host.storage.set("media_requests_index", []);
+		expect((await manager.getAllRequests()).map((request) => request.id)).toHaveLength(2);
+		rebuilt = await host.storage.get("media_requests_index");
+		expect(rebuilt).toHaveLength(2);
+
+		await host.storage.delete("media_requests_index");
+		expect((await manager.getAllRequests()).map((request) => request.id)).toHaveLength(2);
+		expect(await host.storage.get("media_requests_index")).toHaveLength(2);
+	});
+
+	test("a rebuild merges with a concurrent create instead of overwriting its id", async () => {
+		const host = createPluginTestHost();
+		const manager = new RequestsManager(host, config());
+		const existing = await manager.createRequest({ title: "Existing", mediaType: "movie" }, alice);
+		const concurrent = legacyRequest("concurrent-1", "Concurrent", "2024-01-01T00:00:00.000Z");
+		await host.storage.set("media_request_concurrent-1", concurrent);
+		await host.storage.set("media_requests_index", []);
+
+		const originalList = host.storage.list.bind(host.storage);
+		let injected = false;
+		host.storage.list = async (prefix?: string) => {
+			const keys = await originalList(prefix);
+			// The rebuild has just listed its keys; a create now appends its id before the rebuild persists.
+			if (!injected && prefix === "media_request_") {
+				injected = true;
+				await host.storage.update("media_requests_index", (current) => [
+					...(Array.isArray(current) ? current.filter((id): id is string => typeof id === "string") : []),
+					"concurrent-1",
+				]);
+			}
+			return keys;
+		};
+
+		await manager.getAllRequests();
+		host.storage.list = originalList;
+
+		expect(await host.storage.get("media_requests_index")).toContain("concurrent-1");
+		// The next read goes through the merged index, so the concurrent request is visible.
+		expect((await manager.getAllRequests()).map((request) => request.id).toSorted()).toEqual([existing.id, "concurrent-1"].toSorted());
+	});
+
+	test("caps a rebuilt index deterministically to the newest requests", async () => {
+		const host = createPluginTestHost();
+		const total = 1_502;
+		for (let index = 0; index < total; index += 1) {
+			const id = `cap-${index}`;
+			const createdAt = new Date(Date.UTC(2020, 0, 1) + index * 1_000).toISOString();
+			await host.storage.set(`media_request_${id}`, legacyRequest(id, `Title ${index}`, createdAt));
+		}
+		await host.storage.set("media_requests_index", "corrupt");
+		const manager = new RequestsManager(host, config());
+
+		const listed = await manager.getAllRequests();
+
+		expect(listed).toHaveLength(1_500);
+		const ids = listed.map((request) => request.id);
+		// The two oldest requests are the ones dropped, regardless of the host's key order.
+		expect(ids).not.toContain("cap-0");
+		expect(ids).not.toContain("cap-1");
+		expect(ids).toContain("cap-1501");
+		const index = (await host.storage.get("media_requests_index")) as string[];
+		expect(index).toHaveLength(1_500);
+		expect(new Set(index)).toEqual(new Set(ids));
+	});
 });

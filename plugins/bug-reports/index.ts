@@ -78,29 +78,45 @@ function parseSeverityFilter(value: string | undefined): BugReportSeverity | "al
 	return isBugReportSeverity(value) ? value : undefined;
 }
 
-/** Null marks an over-cap device field, so the whole submission is refused with 400 like the other free-text fields. */
-function parseDeviceInfo(value: unknown): BugReportDeviceInfo | undefined | null {
-	if (!isRecord(value)) return undefined;
+/** A parsed value, or the message naming the first field that was refused. */
+type ParseResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string };
+
+/** An over-cap device field refuses the whole submission with 400, like the other free-text fields. */
+function parseDeviceInfo(value: unknown): ParseResult<BugReportDeviceInfo | undefined> {
+	if (!isRecord(value)) return { ok: true, value: undefined };
 	const info: BugReportDeviceInfo = {};
 	for (const key of ["browser", "os", "screenResolution", "language", "userAgent"] as const) {
 		const field = value[key];
 		if (typeof field === "string") {
-			if (field.length > MAX_DEVICE_INFO_CHARS) return null;
+			if (field.length > MAX_DEVICE_INFO_CHARS) {
+				return { ok: false, message: `The 'deviceInfo.${key}' field must be at most ${MAX_DEVICE_INFO_CHARS} characters.` };
+			}
 			info[key] = field;
 		}
 	}
-	return info;
+	return { ok: true, value: info };
 }
 
-function parseCreateBugReportInput(body: unknown): CreateBugReportInput | null {
-	if (!isRecord(body)) return null;
+function parseCreateBugReportInput(body: unknown): ParseResult<CreateBugReportInput> {
+	if (!isRecord(body)) return { ok: false, message: "The request body must be a JSON object." };
 
 	const title = typeof body.title === "string" ? body.title.trim() : "";
-	if (!title || title.length > MAX_TITLE_CHARS) return null;
-	if (typeof body.description === "string" && body.description.length > MAX_TEXT_CHARS) return null;
-	if (typeof body.pageUrl === "string" && body.pageUrl.length > MAX_URL_CHARS) return null;
-	if (typeof body.mediaId === "string" && body.mediaId.length > MAX_MEDIA_ID_CHARS) return null;
-	if (typeof body.mediaTitle === "string" && body.mediaTitle.length > MAX_TITLE_CHARS) return null;
+	if (!title) return { ok: false, message: "The 'title' field is required." };
+	if (title.length > MAX_TITLE_CHARS) {
+		return { ok: false, message: `The 'title' field must be at most ${MAX_TITLE_CHARS} characters.` };
+	}
+	if (typeof body.description === "string" && body.description.length > MAX_TEXT_CHARS) {
+		return { ok: false, message: `The 'description' field must be at most ${MAX_TEXT_CHARS} characters.` };
+	}
+	if (typeof body.pageUrl === "string" && body.pageUrl.length > MAX_URL_CHARS) {
+		return { ok: false, message: `The 'pageUrl' field must be at most ${MAX_URL_CHARS} characters.` };
+	}
+	if (typeof body.mediaId === "string" && body.mediaId.length > MAX_MEDIA_ID_CHARS) {
+		return { ok: false, message: `The 'mediaId' field must be at most ${MAX_MEDIA_ID_CHARS} characters.` };
+	}
+	if (typeof body.mediaTitle === "string" && body.mediaTitle.length > MAX_TITLE_CHARS) {
+		return { ok: false, message: `The 'mediaTitle' field must be at most ${MAX_TITLE_CHARS} characters.` };
+	}
 
 	const description = optionalString(body, "description");
 	const category = isBugReportCategory(body.category) ? body.category : undefined;
@@ -111,18 +127,21 @@ function parseCreateBugReportInput(body: unknown): CreateBugReportInput | null {
 	const logs = optionalString(body, "logs");
 	const deviceInfo = parseDeviceInfo(body.deviceInfo);
 	// Logs need no parse cap: the manager already keeps only their newest characters.
-	if (deviceInfo === null) return null;
+	if (!deviceInfo.ok) return deviceInfo;
 
 	return {
-		title,
-		...(description !== undefined ? { description } : {}),
-		...(category !== undefined ? { category } : {}),
-		...(severity !== undefined ? { severity } : {}),
-		...(pageUrl !== undefined ? { pageUrl } : {}),
-		...(mediaId !== undefined ? { mediaId } : {}),
-		...(mediaTitle !== undefined ? { mediaTitle } : {}),
-		...(logs !== undefined ? { logs } : {}),
-		...(deviceInfo !== undefined ? { deviceInfo } : {}),
+		ok: true,
+		value: {
+			title,
+			...(description !== undefined ? { description } : {}),
+			...(category !== undefined ? { category } : {}),
+			...(severity !== undefined ? { severity } : {}),
+			...(pageUrl !== undefined ? { pageUrl } : {}),
+			...(mediaId !== undefined ? { mediaId } : {}),
+			...(mediaTitle !== undefined ? { mediaTitle } : {}),
+			...(logs !== undefined ? { logs } : {}),
+			...(deviceInfo.value !== undefined ? { deviceInfo: deviceInfo.value } : {}),
+		},
 	};
 }
 
@@ -240,13 +259,14 @@ export default definePlugin(config, {
 			path: "/reports",
 			access: "user",
 			handler: async ({ body, user }) => {
-				const input = parseCreateBugReportInput(body);
-				if (!input) {
+				const parsed = parseCreateBugReportInput(body);
+				if (!parsed.ok) {
 					return {
 						status: 400,
-						body: { code: "bug_reports.invalid_report", error: "The 'title' field is required." },
+						body: { code: "bug_reports.invalid_report", error: parsed.message },
 					};
 				}
+				const input = parsed.value;
 
 				const userId = user.id;
 				const profileId = user.profileId;
