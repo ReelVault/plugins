@@ -51,10 +51,18 @@ interface PreparedRequest {
 
 /**
  * File-name match for id-less (legacy) requests: whole-phrase title containment,
- * guarded by the release year when both sides carry one.
+ * guarded by the release year when both sides carry one. A file whose host-reported
+ * kind contradicts the request's media type never matches: a movie file must not
+ * fulfil a tv_show request (its files arrive as episodes) with the same title.
  */
-function preparedRequestMatchesFile(prepared: PreparedRequest, normalizedFileName: string): boolean {
+function preparedRequestMatchesFile(
+	prepared: PreparedRequest,
+	normalizedFileName: string,
+	fileMediaType: "movie" | "episode" | undefined,
+): boolean {
 	if (!prepared.normalizedTitle) return false;
+	const expectedFileType = prepared.request.mediaType === "movie" ? "movie" : "episode";
+	if (fileMediaType !== undefined && fileMediaType !== expectedFileType) return false;
 	if (!containsPhrase(normalizedFileName, prepared.normalizedTitle)) return false;
 	if (!prepared.year) return true;
 	const years = normalizedFileName.match(YEAR_PATTERN);
@@ -99,8 +107,9 @@ export class AvailabilityChecker {
 			// Match by provider external ids
 			if (providerId && externalId && externalIds.get(providerId) === externalId) {
 				isMatch = true;
-			} else if (metaTitleNormalized === reqTitleNormalized) {
-				// Direct title match
+			} else if (metaTitleNormalized === reqTitleNormalized && metadata.type === req.mediaType) {
+				// Direct title match, within the same media type: a movie and a
+				// series sharing a title (e.g. "Fargo") are different requests.
 				if (!(req.year && metaYear) || req.year === metaYear) {
 					isMatch = true;
 				}
@@ -182,12 +191,16 @@ export class AvailabilityChecker {
 			for (const file of files) {
 				if (prepared.length === 0) break;
 				const normalizedFileName = normalizeForMatch(file.fileName);
-				const index = prepared.findIndex((candidate) => preparedRequestMatchesFile(candidate, normalizedFileName));
+				const index = prepared.findIndex((candidate) => preparedRequestMatchesFile(candidate, normalizedFileName, file.mediaType));
 				if (index === -1) continue;
 				const request = prepared[index]?.request;
 				if (!request) continue;
 				const media = await this.host.media.get(file.mediaFileId);
-				await this.manager.markAsAvailable(request, media?.metadataId);
+				const metadataId = media?.metadataId;
+				// Belt and braces for hosts whose file kind is unstated: when the
+				// matched file's title resolves, its canonical type must agree too.
+				if (metadataId && !(await this.metadataTypeAgrees(metadataId, request))) continue;
+				await this.manager.markAsAvailable(request, metadataId);
 				prepared.splice(index, 1);
 				fulfilled++;
 			}
@@ -196,6 +209,20 @@ export class AvailabilityChecker {
 		}
 
 		return fulfilled;
+	}
+
+	/** True when the metadata item is absent/unresolvable (nothing to contradict) or its type is the request's type. */
+	private async metadataTypeAgrees(metadataId: string, request: MediaRequest): Promise<boolean> {
+		if (typeof this.host.metadata.get !== "function") return true;
+		try {
+			const metadata = await this.host.metadata.get(metadataId);
+
+			return metadata === null || metadata.type === request.mediaType;
+		} catch (error) {
+			this.host.logger.warn("Metadata type lookup failed during request sync", { metadataId, error });
+
+			return true;
+		}
 	}
 
 	private async findLibraryEntry(

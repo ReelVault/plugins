@@ -75,11 +75,12 @@ export class RequestsManager {
 		const created = await this.serialize(async () => {
 			await this.ensureMigrated();
 			const ids = await this.readIndex();
-			if (ids.length >= MAX_STORED_REQUESTS) {
+			// Read (and sweep stale/corrupt ids from the index) before the cap verdict:
+			// dead ids must not count against it and refuse creates into an empty store.
+			const all = await this.readRequests(ids);
+			if (all.length >= MAX_STORED_REQUESTS) {
 				throw new RequestConflictError(`Request storage is full (${MAX_STORED_REQUESTS} requests). Delete old requests first.`);
 			}
-
-			const all = await this.readRequests(ids);
 
 			// Limit check for non-admin
 			const userActiveCount = all.filter(

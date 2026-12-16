@@ -45,9 +45,9 @@ export class ReportPermissionError extends Error {}
 /** The assembled report would exceed the host's per-value storage limit. */
 export class ReportTooLargeError extends Error {}
 
-/** The host surface the reports need: keyed storage and the logger. */
+/** The host surface the reports need: keyed storage (including key listing, to rebuild a corrupt index) and the logger. */
 export interface ReportsHost {
-	storage: Pick<PluginStorage, "get" | "set" | "update" | "delete">;
+	storage: Pick<PluginStorage, "get" | "set" | "update" | "delete" | "list">;
 	logger: PluginHost["logger"];
 }
 
@@ -131,11 +131,14 @@ export class ReportsManager {
 		await this.serialize(async () => {
 			await this.ensureMigrated();
 			const ids = await this.readIndex();
-			if (ids.length >= MAX_STORED_REPORTS) {
+			// Read (and sweep stale/corrupt ids from the index) before the cap verdict:
+			// dead ids must not count against it and refuse creates into an empty store.
+			const reports = await this.readReports(ids);
+			if (reports.length >= MAX_STORED_REPORTS) {
 				throw new ReportConflictError(`Report storage is full (${MAX_STORED_REPORTS} reports). Delete closed reports first.`);
 			}
 
-			const activeReportsCount = (await this.readReports(ids)).filter(
+			const activeReportsCount = reports.filter(
 				(r) => r.reportedBy.userId === user.userId && (r.status === "open" || r.status === "in_progress"),
 			).length;
 			if (activeReportsCount >= this.config.maxActiveReportsPerUser) {
@@ -319,19 +322,46 @@ export class ReportsManager {
 	}
 
 	private async readReport(id: string): Promise<BugReport | undefined> {
-		const stored = await this.host.storage.get(this.reportKey(id));
+		const entry = await this.readReportEntry(id);
+		// A corrupt entry met on a single read is dropped from the index too, so
+		// it cannot squat there against the stored-reports cap forever.
+		if (entry.corrupt) await this.removeFromIndex([id]);
 
-		return isBugReport(stored) ? stored : undefined;
+		return entry.report;
+	}
+
+	/**
+	 * `corrupt` marks a value living under the key that fails validation. Such
+	 * entries are invisible to readers, so their ids are dropped from the index
+	 * when met (see {@link readReports}); only already-corrupt data reaches this.
+	 */
+	private async readReportEntry(id: string): Promise<{ report: BugReport | undefined; corrupt: boolean }> {
+		const stored = await this.host.storage.get(this.reportKey(id));
+		if (isBugReport(stored)) return { report: stored, corrupt: false };
+
+		return { report: undefined, corrupt: stored !== undefined };
+	}
+
+	private async removeFromIndex(ids: readonly string[]): Promise<void> {
+		if (ids.length === 0) return;
+		await this.host.storage.update(INDEX_KEY, (current) => removeIds(current, ids));
 	}
 
 	private async readReports(ids: readonly string[]): Promise<BugReport[]> {
 		const reports: BugReport[] = [];
+		// Ids from the index whose entry is corrupt or gone: dropped from the
+		// index below, in one update, so they stop counting against the cap.
+		const staleIds: string[] = [];
 		for (let start = 0; start < ids.length; start += READ_BATCH_SIZE) {
-			const batch = await Promise.all(ids.slice(start, start + READ_BATCH_SIZE).map((id) => this.readReport(id)));
-			for (const report of batch) {
-				if (report) reports.push(report);
+			const batch = await Promise.all(
+				ids.slice(start, start + READ_BATCH_SIZE).map(async (id) => ({ id, entry: await this.readReportEntry(id) })),
+			);
+			for (const { id, entry } of batch) {
+				if (entry.report) reports.push(entry.report);
+				else staleIds.push(id);
 			}
 		}
+		await this.removeFromIndex(staleIds);
 
 		return reports;
 	}
@@ -339,8 +369,29 @@ export class ReportsManager {
 	private async readIndex(): Promise<string[]> {
 		await this.ensureMigrated();
 		const stored = await this.host.storage.get(INDEX_KEY);
+		if (isStringArray(stored) && stored.length > 0) return stored;
 
-		return isStringArray(stored) ? stored : [];
+		// A corrupt (or wiped) index must not orphan the reports behind their
+		// per-report keys: rebuild the id list from the keys that are actually
+		// stored, and persist it so later reads take the fast path again. The
+		// sweep in readReports drops ids whose entries no longer validate.
+		const keys = await this.host.storage.list(REPORT_KEY_PREFIX);
+		const ids = keys
+			.filter((key) => key.startsWith(REPORT_KEY_PREFIX))
+			.map((key) => key.slice(REPORT_KEY_PREFIX.length))
+			.filter((id) => id !== "" && this.reportKey(id).length <= 128)
+			.slice(0, MAX_STORED_REPORTS);
+		if (ids.length === 0) return [];
+
+		try {
+			await this.host.storage.set(INDEX_KEY, ids);
+		} catch (error) {
+			this.host.logger.warn("Failed to persist the rebuilt bug report index", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+
+		return ids;
 	}
 
 	/** Moves reports kept by earlier versions into per-report keys once. Every caller shares that run, so no write can interleave with it. */

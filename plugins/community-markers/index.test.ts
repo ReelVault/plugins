@@ -136,6 +136,28 @@ describe("community markers submission rules", () => {
 		expect(service.synced.at(-1)?.markers).toHaveLength(1);
 	});
 
+	test("a rejected segment returns to pending below the approval threshold and approves only at it", async () => {
+		const service = await startService({ downvotesToHide: 10 });
+		const id = await submitId(service);
+		const other: Viewer = { id: "other", role: "user" };
+		const third: Viewer = { id: "third", role: "user" };
+
+		await vote(service, VIEWER, id, -1);
+		const rejected = await vote(service, other, id, -1);
+		expect(rejected.body).toEqual(expect.objectContaining({ status: "rejected", score: -2 }));
+
+		// Removing one downvote lifts the score above the rejection threshold (-1 > -2)
+		// but still below the approval threshold (1): pending, not approved.
+		const recovered = await vote(service, VIEWER, id, 0);
+		expect(recovered.body).toEqual(expect.objectContaining({ status: "pending", score: -1 }));
+
+		const stillPending = await vote(service, VIEWER, id, 1);
+		expect(stillPending.body).toEqual(expect.objectContaining({ status: "pending", score: 0 }));
+
+		const approved = await vote(service, third, id, 1);
+		expect(approved.body).toEqual(expect.objectContaining({ status: "approved", score: 1 }));
+	});
+
 	test("autoApprove approves a new submission immediately without a self-vote", async () => {
 		const service = await startService({ autoApprove: true });
 

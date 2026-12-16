@@ -41,6 +41,44 @@ describe("bug report storage", () => {
 		expect((await manager.listReports()).map((report) => report.id).toSorted()).toEqual([first.id, second.id].toSorted());
 	});
 
+	test("sweeps missing and corrupt index ids out of the index on read", async () => {
+		const host = createPluginTestHost();
+		const manager = new ReportsManager(host, config);
+		const created = await manager.createReport({ title: "Kept" }, alice);
+		await host.storage.set("bug_report_corrupt-1", { id: "corrupt-1" });
+		await host.storage.set("bug_reports_index", [created.id, "missing-1", "corrupt-1"]);
+
+		expect((await manager.getAllReports()).map((report) => report.id)).toEqual([created.id]);
+		expect(await host.storage.get("bug_reports_index")).toEqual([created.id]);
+	});
+
+	test("rebuilds a corrupt index from the per-report keys instead of orphaning every report", async () => {
+		const host = createPluginTestHost();
+		const manager = new ReportsManager(host, config);
+		const first = await manager.createReport({ title: "First" }, alice);
+		const second = await manager.createReport({ title: "Second" }, bob);
+		await host.storage.set("bug_reports_index", "corrupt");
+
+		expect((await manager.getAllReports()).map((report) => report.id).toSorted()).toEqual([first.id, second.id].toSorted());
+		const rebuilt: unknown = await host.storage.get("bug_reports_index");
+		expect(rebuilt).toHaveLength(2);
+		expect(rebuilt).toContain(first.id);
+		expect(rebuilt).toContain(second.id);
+	});
+
+	test("sweeps stale index ids before applying the storage cap", async () => {
+		const host = createPluginTestHost();
+		await host.storage.set(
+			"bug_reports_index",
+			Array.from({ length: 1_500 }, (_, index) => `missing-${index}`),
+		);
+		const manager = new ReportsManager(host, config);
+
+		const created = await manager.createReport({ title: "Fresh" }, alice);
+
+		expect(await host.storage.get("bug_reports_index")).toEqual([created.id]);
+	});
+
 	test("moves reports kept in the legacy single value into per-report keys on first use", async () => {
 		const host = createPluginTestHost();
 		await host.storage.set("bug_reports_list", [legacyReport("r1", new Date().toISOString())]);

@@ -828,7 +828,7 @@ function aliasCall(tokens: TokenList, index: number, aliases: ReadonlyMap<string
  * A host method handed over as a value (`items.map(host.http.fetch)`): the
  * receiver invokes it, so the capability is required exactly as for a direct
  * call. Deliberately narrow -- the reference must sit in an argument, element,
- * assignment, return or ternary position (delimited by `, ) ] } ; : ?`) and
+ * assignment, return or ternary-branch position (delimited by `, ) ] } ; :`) and
  * must not be the right-hand side of a tracked alias assignment (those are
  * checked at their call sites) or a `typeof` type reference. A namespace
  * object alone (`host.realtime.rooms`) names no single method and is skipped.
@@ -909,13 +909,15 @@ function isValueContext(tokens: TokenList, index: number): boolean {
 	const previous = tokens[index - 1];
 	if (previous === undefined) return false;
 	if (isName(previous, "return") || isName(previous, "yield")) return true;
-	if (
-		isPunctuation(previous, "(") ||
-		isPunctuation(previous, ",") ||
-		isPunctuation(previous, "[") ||
-		isPunctuation(previous, "{") ||
-		isPunctuation(previous, ":")
-	)
+	if (isPunctuation(previous, "(")) {
+		// The parens of an if/while/switch/for test only read the reference, never invoke it.
+		const beforeParen = tokens[index - 2];
+		if (isName(beforeParen, "if") || isName(beforeParen, "while") || isName(beforeParen, "switch") || isName(beforeParen, "for"))
+			return false;
+
+		return true;
+	}
+	if (isPunctuation(previous, ",") || isPunctuation(previous, "[") || isPunctuation(previous, "{") || isPunctuation(previous, ":"))
 		return true;
 	if (isPunctuation(previous, "=") || isPunctuation(previous, "?") || isPunctuation(previous, "${")) return true;
 
@@ -923,7 +925,11 @@ function isValueContext(tokens: TokenList, index: number): boolean {
 	return isPunctuation(previous, ">") && isPunctuation(tokens[index - 2], "=");
 }
 
-/** True when the token at `cursor` ends a value reference (argument/element/statement delimiter). */
+/**
+ * True when the token at `cursor` ends a value reference (argument/element/statement
+ * delimiter). `?` is deliberately absent: `host.http.fetch ?? fallback` and a ternary
+ * condition only read the reference, and a ternary branch is still delimited by `:`.
+ */
 function isValueTerminator(token: Token | undefined): boolean {
 	return (
 		isPunctuation(token, ",") ||
@@ -931,8 +937,7 @@ function isValueTerminator(token: Token | undefined): boolean {
 		isPunctuation(token, "]") ||
 		isPunctuation(token, "}") ||
 		isPunctuation(token, ";") ||
-		isPunctuation(token, ":") ||
-		isPunctuation(token, "?")
+		isPunctuation(token, ":")
 	);
 }
 

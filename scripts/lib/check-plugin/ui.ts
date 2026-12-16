@@ -12,6 +12,7 @@ import {
 	display,
 	isArray,
 	isLocalizedText,
+	isPluginSubPath,
 	isRecord,
 	isRelativeEntry,
 	isSafeHref,
@@ -71,6 +72,7 @@ export function checkUi(doc: JsonDocument, manifest: ManifestSnapshot | undefine
 	checkSlots(ui.slots, pageIds, dialogIds, ctx);
 	checkPreRoll(ui.playbackPreRoll, ctx);
 	checkSearchProvider(ui.searchProvider, pageIds, ctx);
+	checkSeasonalEventFiles(ui.seasonalEventFiles, ctx);
 
 	if ((ui.entry !== undefined || usesTag(ui)) && !(nonEmptyString(ui.entry) && isRelativeEntry(ui.entry)))
 		add(
@@ -397,6 +399,36 @@ function checkDialogReference(value: unknown, field: string, dialogIds: Readonly
 			"UI_DIALOG_UNKNOWN",
 			`ui.json ${field} references unknown dialog '${value}'`,
 		);
+}
+
+/**
+ * Seasonal event files are staged into the plugin zip by path (`build-catalog`);
+ * a traversal entry would pull files from outside the plugin directory into the
+ * package, so each one must be a confined plugin subpath.
+ */
+function checkSeasonalEventFiles(value: unknown, ctx: Context): void {
+	if (value === undefined) return;
+	if (!isArray(value)) {
+		ctx.add(
+			"ui.json",
+			ctx.line("seasonalEventFiles"),
+			"error",
+			"UI_SEASONAL_EVENT_FILE_INVALID",
+			"ui.json seasonalEventFiles must be an array",
+		);
+		return;
+	}
+	for (let index = 0; index < value.length; index += 1) {
+		const file: unknown = value[index];
+		if (!(isPluginSubPath(file) && !file.startsWith("/")))
+			ctx.add(
+				"ui.json",
+				ctx.line("seasonalEventFiles"),
+				"error",
+				"UI_SEASONAL_EVENT_FILE_INVALID",
+				`ui.json seasonalEventFiles[${index}] must be a plugin-relative path without traversal`,
+			);
+	}
 }
 
 function checkPreRoll(value: unknown, ctx: Context): void {

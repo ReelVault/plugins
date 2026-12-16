@@ -15,7 +15,7 @@
  */
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join, relative as relativePath, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
 import { bundledEntryPath } from "./bundled-entry";
@@ -28,7 +28,7 @@ import {
 	resolveEntryDate,
 } from "./catalog-history";
 import { changelogVersionProblem } from "./lib/check-plugin/changelog";
-import { isArray, nonEmptyString } from "./lib/check-plugin/common";
+import { isArray, isPluginSubPath, nonEmptyString } from "./lib/check-plugin/common";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PLUGINS_DIR = join(ROOT, "plugins");
@@ -235,15 +235,39 @@ async function buildPluginUi(sourceDir: string): Promise<void> {
 	if ((await build.exited) !== 0) throw new Error(`UI build failed for ${uiDir}`);
 }
 
-/** Packs the event files `ui.json` lists and the images they name, at the same relative paths. */
+/** True when `target` resolves inside `root` (lexically; both inputs are already absolute). */
+function isPathInside(root: string, target: string): boolean {
+	const rel = relativePath(root, target);
+
+	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+/**
+ * Packs the event files `ui.json` lists and the images they name, at the same
+ * relative paths. Every plugin-supplied path is validated as a subpath and
+ * resolved+confined to both the source and staging directories, so a traversal
+ * entry cannot read or write outside the plugin package.
+ */
 async function stageSeasonalEvents(sourceDir: string, stagingDir: string): Promise<void> {
+	const sourceRoot = resolve(sourceDir);
+	const stagingRoot = resolve(stagingDir);
+	const confined = (path: string): { sourcePath: string; stagingPath: string } => {
+		if (!isPluginSubPath(path) || path.startsWith("/")) throw new Error(`Seasonal event path must be a plugin-relative subpath: ${path}`);
+		const sourcePath = resolve(sourceRoot, path);
+		const stagingPath = resolve(stagingRoot, path);
+		if (!(isPathInside(sourceRoot, sourcePath) && isPathInside(stagingRoot, stagingPath)))
+			throw new Error(`Seasonal event path escapes the plugin directory: ${path}`);
+
+		return { sourcePath, stagingPath };
+	};
 	const stage = async (path: string): Promise<void> => {
-		await Bun.write(join(stagingDir, path), await Bun.file(join(sourceDir, path)).arrayBuffer());
+		const { sourcePath, stagingPath } = confined(path);
+		await Bun.write(stagingPath, await Bun.file(sourcePath).arrayBuffer());
 	};
 	const ui: unknown = await Bun.file(join(sourceDir, "ui.json")).json();
 	const eventFiles = isRecord(ui) && isArray(ui.seasonalEventFiles) ? ui.seasonalEventFiles.filter(nonEmptyString) : [];
 	for (const eventFile of eventFiles) {
-		const event: unknown = await Bun.file(join(sourceDir, eventFile)).json();
+		const event: unknown = await Bun.file(confined(eventFile).sourcePath).json();
 		const decorations = isRecord(event) && isArray(event.decorations) ? event.decorations : [];
 		await stage(eventFile);
 		for (const decoration of decorations) {

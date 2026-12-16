@@ -21,6 +21,15 @@ interface TestFile {
 	mediaFileId: string;
 	fileName: string;
 	metadataId?: string;
+	/** File kind as the host reports it; omitted when the host does not say. */
+	mediaType?: "movie" | "episode";
+}
+
+interface TestMetadata {
+	readonly type: "movie" | "tv_show";
+	readonly title: string;
+	readonly releaseDate?: string;
+	readonly externalIds?: Array<{ providerId: string; externalId: string }>;
 }
 
 interface MarkedAvailable {
@@ -31,6 +40,8 @@ interface MarkedAvailable {
 interface HostOptions {
 	/** Simulates a host that ignores `offset` and always returns the first page. */
 	readonly ignoreOffset?: boolean;
+	/** Metadata items `host.metadata.get` resolves, by id; unknown ids resolve to null. */
+	readonly metadataItems?: Readonly<Record<string, TestMetadata>>;
 }
 
 function makeChecker(
@@ -53,6 +64,11 @@ function makeChecker(
 			warn: () => undefined,
 		},
 		metadata: {
+			get: (metadataId: string) => {
+				const item = hostOptions.metadataItems?.[metadataId];
+
+				return Promise.resolve(item ? { id: metadataId, externalIds: [], contentRating: null, ...item } : null);
+			},
 			findByExternalId: () => Promise.resolve(null),
 		},
 		media: {
@@ -72,6 +88,28 @@ function makeChecker(
 	} as unknown as PluginHost;
 	return { checker: new AvailabilityChecker(host, manager), marked, pageOffsets };
 }
+
+describe("checkMetadata title matching", () => {
+	test("does not fulfil a tv_show request from a same-title movie metadata item", async () => {
+		const request = makeRequest("Fargo", { id: "fargo-tv", mediaType: "tv_show", year: 1996 });
+		const { checker, marked } = makeChecker([request], [], {
+			metadataItems: { "meta-movie": { type: "movie", title: "Fargo", releaseDate: "1996-03-08" } },
+		});
+
+		expect(await checker.checkMetadata("meta-movie")).toBe(0);
+		expect(marked).toEqual([]);
+	});
+
+	test("fulfils a tv_show request from a same-title tv_show metadata item", async () => {
+		const request = makeRequest("Fargo", { id: "fargo-tv", mediaType: "tv_show", year: 1996 });
+		const { checker, marked } = makeChecker([request], [], {
+			metadataItems: { "meta-tv": { type: "tv_show", title: "Fargo", releaseDate: "1996-03-08" } },
+		});
+
+		expect(await checker.checkMetadata("meta-tv")).toBe(1);
+		expect(marked).toEqual([{ requestId: "fargo-tv", metadataId: "meta-tv" }]);
+	});
+});
 
 describe("syncAllRequests file-name matching", () => {
 	test("matches a whole-phrase title in a release file name, guarded by the year", async () => {
@@ -157,6 +195,27 @@ describe("syncAllRequests file-name matching", () => {
 		expect(result).toEqual({ checked: 1, fulfilled: 0 });
 		expect(marked).toEqual([]);
 		expect(pageOffsets).toEqual([0, 1_000]);
+	});
+
+	test("does not fulfil a tv_show request from a movie file, but does from an episode file", async () => {
+		const request = makeRequest("Fargo", { id: "fargo-tv", mediaType: "tv_show", year: 1996 });
+		const metadataItems = { "meta-movie": { type: "movie" as const, title: "Fargo", releaseDate: "1996-03-08" } };
+
+		const movieFile = makeChecker(
+			[request],
+			[{ mediaFileId: "file-1", fileName: "Fargo.1996.mkv", metadataId: "meta-movie", mediaType: "movie" }],
+			{ metadataItems },
+		);
+		expect(await movieFile.checker.syncAllRequests()).toEqual({ checked: 1, fulfilled: 0 });
+		expect(movieFile.marked).toEqual([]);
+
+		const episodeFile = makeChecker(
+			[request],
+			[{ mediaFileId: "file-2", fileName: "Fargo.1996.S01E01.mkv", metadataId: "meta-movie", mediaType: "episode" }],
+			{ metadataItems: { "meta-movie": { type: "tv_show" as const, title: "Fargo", releaseDate: "1996-03-08" } } },
+		);
+		expect(await episodeFile.checker.syncAllRequests()).toEqual({ checked: 1, fulfilled: 1 });
+		expect(episodeFile.marked).toEqual([{ requestId: "fargo-tv", metadataId: "meta-movie" }]);
 	});
 
 	test("first matching request wins per file, and each request is fulfilled once", async () => {

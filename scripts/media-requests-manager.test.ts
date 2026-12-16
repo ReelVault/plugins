@@ -60,6 +60,23 @@ describe("media request manager", () => {
 		);
 	});
 
+	test("sweeps corrupt index ids before applying the storage cap", async () => {
+		const host = createPluginTestHost();
+		// The index is at the 1,500-id cap, but every id is stale (no entry
+		// behind it): the sweep readRequests runs must free the cap before the
+		// verdict, or this create is refused with a store that holds nothing.
+		await host.storage.set(
+			"media_requests_index",
+			Array.from({ length: 1_500 }, (_, index) => `missing-${index}`),
+		);
+		const manager = new RequestsManager(host, config());
+
+		const created = await manager.createRequest({ title: "Fresh title", mediaType: "movie" }, alice);
+
+		expect(created.title).toBe("Fresh title");
+		expect(await host.storage.get("media_requests_index")).toEqual([created.id]);
+	});
+
 	test("registers the availability sync as a server-identified job with a server-assigned hourly trigger", async () => {
 		const host = createPluginTestHost({
 			capabilities: {
@@ -230,16 +247,19 @@ describe("media request manager", () => {
 		expect(await host.storage.get("requests_list")).toBeUndefined();
 	});
 
-	test("refuses a new request when the storage index is full", async () => {
+	test("refuses a new request when the storage index is full of valid requests", async () => {
 		const host = createPluginTestHost();
 		const fullIndex = Array.from({ length: 1_500 }, (_, index) => `req-${index}`);
+		// Valid entries behind every id: the sweep frees nothing, so the cap still refuses.
+		for (const [index, id] of fullIndex.entries())
+			await host.storage.set(`media_request_${id}`, legacyRequest(id, `Title ${index}`, "2026-01-01T00:00:00.000Z"));
 		await host.storage.set("media_requests_index", fullIndex);
 		const manager = new RequestsManager(host, config());
 
 		await expect(manager.createRequest({ title: "Over the cap", mediaType: "movie" }, alice)).rejects.toBeInstanceOf(RequestConflictError);
 		await expect(manager.createRequest({ title: "Over the cap", mediaType: "movie" }, alice)).rejects.toThrow("storage is full");
 		expect(await host.storage.get("media_requests_index")).toEqual(fullIndex);
-		expect(await host.storage.list("media_request_")).toEqual([]);
+		expect(await host.storage.list("media_request_")).toHaveLength(1_500);
 	});
 
 	test("marking a request that was deleted after the sync read it as available is a no-op, not a storage error", async () => {

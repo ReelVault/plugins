@@ -639,6 +639,27 @@ describe("check-plugin", () => {
 		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
 	});
 
+	test("does not treat a host method reference in a test or nullish position as passed-as-value", async () => {
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		for (const source of [
+			"const x = host.http.fetch ?? fallback;\n",
+			"if (host.http.fetch) {}\n",
+			"while (host.http.fetch) {}\n",
+			"switch (host.http.fetch) {}\n",
+		]) {
+			write("index.ts", source);
+			expect(summary(await runCheckPlugin({ dir })), source).toEqual([[...TESTS_MISSING]]);
+		}
+
+		// Handing the method over as a ternary branch value is still a passed-as-value use.
+		write("index.ts", "const x = cond ? host.http.fetch : fallback;\n");
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([
+			["HOST_CAPABILITY_UNDECLARED", "host.http.fetch requires capability 'httpFetch' which is not declared in plugin.json"],
+			[...TESTS_MISSING],
+		]);
+	});
+
 	test("checks host calls through satisfies alias forms", async () => {
 		write("plugin.json", manifest({ capabilities: ["storage"] }));
 		write("package.json", JSON.stringify({ version: "1.0.0" }));
@@ -899,6 +920,26 @@ describe("check-plugin", () => {
 			[...TESTS_MISSING],
 			["MANIFEST_CAPABILITY_UNKNOWN", "manifest capability 'telepathy' is not in PLUGIN_CAPABILITY_SET"],
 		]);
+	});
+
+	test("accepts plugin-relative seasonal event files and rejects traversal paths", async () => {
+		setup();
+		const uiWithSeasonal = (files: unknown): string =>
+			JSON.stringify({ name: "Demo", version: "1.0.0", entry: "./dist/ui/index.js", seasonalEventFiles: files }, null, "\t");
+
+		write("ui.json", uiWithSeasonal(["./events/christmas/event.json"]));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		for (const files of [["../outside.json"], ["events/../../outside.json"], ["/etc/passwd"], "events/christmas/event.json", [42]]) {
+			write("ui.json", uiWithSeasonal(files));
+
+			const report = await runCheckPlugin({ dir });
+			expect(summary(report), JSON.stringify(files)).toContainEqual([
+				"UI_SEASONAL_EVENT_FILE_INVALID",
+				expect.stringContaining("seasonalEventFiles"),
+			]);
+			expect(report.errors).toBe(1);
+		}
 	});
 
 	test("rejects a UI surface that declares both a tag and a schema", async () => {

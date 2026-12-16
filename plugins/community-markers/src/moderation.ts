@@ -26,10 +26,12 @@ export function statusAfterVote(segment: VotedSegment, rules: VoteRules): Segmen
 	if (segment.downvotes.length >= rules.downvotesToHide) return "hidden";
 	if (segment.score <= rules.rejectionThreshold) return "rejected";
 
-	// A rejected segment is approved again once its score recovers; a pending one is approved at the threshold.
-	const recovered = segment.status === "rejected";
+	// A rejected segment is approved again only once its score recovers all the way
+	// to the approval threshold; between the two thresholds it returns to pending
+	// for re-review instead of being waved through by a single removed downvote.
+	if (segment.status === "rejected") return segment.score >= rules.approvalThreshold ? "approved" : "pending";
 	const reachedThreshold = segment.status === "pending" && (rules.autoApprove || segment.score >= rules.approvalThreshold);
-	return recovered || reachedThreshold ? "approved" : segment.status;
+	return reachedThreshold ? "approved" : segment.status;
 }
 
 /** Hidden segments are left out of the list for everyone except their author and administrators. */
