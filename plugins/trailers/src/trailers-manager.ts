@@ -193,14 +193,22 @@ export class TrailersManager {
 		};
 
 		// 5. Store in persistent storage. Only metadata-keyed trailers are counted
-		// in the stats (as before), and a rewrite of an already counted entry is
-		// not counted twice; the counts are read before the write, so a one-time
-		// recount from the cache never includes the new entry twice.
+		// in the stats (as before). The increment runs inside the counts key's own
+		// serialized update, re-checking this cache key there, so a concurrent
+		// discovery cannot lose an increment and a trailer stored by a concurrent
+		// discovery is not counted twice. The cache entry is written inside that
+		// same update, before the increment, so the re-check observes it. A
+		// one-time recount from the cache (counts predating `cachedCount`) runs
+		// inside the update too, before the new entry is written, so it never
+		// includes the new entry twice.
 		if (metadataId) {
-			const alreadyCached = isTrailerInfo(await this.host.storage.get(cacheKey));
-			const counts = alreadyCached ? null : await this.readCounts();
-			await this.host.storage.set(cacheKey, trailerInfo);
-			if (counts) await this.host.storage.set(COUNTS_KEY, countTrailer(counts, mediaType));
+			await this.host.storage.update(COUNTS_KEY, async (current) => {
+				const counts = isTrailerCounts(current) ? current : await this.recountCounts();
+				if (isTrailerInfo(await this.host.storage.get(cacheKey))) return counts;
+				await this.host.storage.set(cacheKey, trailerInfo);
+				return countTrailer(counts, mediaType);
+			});
+			await this.sweepLegacyIndex();
 		} else {
 			await this.host.storage.set(cacheKey, trailerInfo);
 		}
@@ -284,13 +292,21 @@ export class TrailersManager {
 			return stored;
 		}
 
+		const counts = await this.recountCounts();
+		// Written through the counts key's serialized update so a concurrent
+		// discovery's increment is never overwritten by this recount.
+		const updated = await this.host.storage.update(COUNTS_KEY, (current) => (isTrailerCounts(current) ? current : counts));
+		await this.sweepLegacyIndex();
+		return isTrailerCounts(updated) ? updated : counts;
+	}
+
+	/** Counts every cached metadata trailer from its record, without writing the result. */
+	private async recountCounts(): Promise<TrailerCounts> {
 		let counts: TrailerCounts = { moviesCount: 0, showsCount: 0, cachedCount: 0 };
 		for (const key of await this.host.storage.list("trailer_meta_")) {
 			const item = await this.host.storage.get(key);
 			if (isTrailerInfo(item)) counts = countTrailer(counts, item.mediaType);
 		}
-		await this.host.storage.set(COUNTS_KEY, counts);
-		await this.sweepLegacyIndex();
 		return counts;
 	}
 

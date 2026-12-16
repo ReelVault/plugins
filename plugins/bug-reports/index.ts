@@ -14,6 +14,15 @@ import type {
 const MAX_TITLE_CHARS = 500;
 const MAX_TEXT_CHARS = 2_000;
 const MAX_URL_CHARS = 2_048;
+const MAX_MEDIA_ID_CHARS = 256;
+const MAX_DEVICE_INFO_CHARS = 512;
+/** Route ids become storage keys (`bug_report_<id>`): the host caps keys at 128 chars with a restricted charset, so an id outside this shape is a client error (400), not a storage failure (500). Generated ids are UUIDs; the shape also admits the shorter ids earlier versions stored. */
+const MAX_ROUTE_ID_CHARS = 100;
+const ROUTE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function isValidRouteId(id: string | undefined): id is string {
+	return id !== undefined && id.length <= MAX_ROUTE_ID_CHARS && ROUTE_ID_PATTERN.test(id);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -63,14 +72,17 @@ function parseSeverityFilter(value: string | undefined): BugReportSeverity | "al
 	return isBugReportSeverity(value) ? value : undefined;
 }
 
-function parseDeviceInfo(value: unknown): BugReportDeviceInfo | undefined {
+/** Null marks an over-cap device field, so the whole submission is refused with 400 like the other free-text fields. */
+function parseDeviceInfo(value: unknown): BugReportDeviceInfo | undefined | null {
 	if (!isRecord(value)) return undefined;
 	const info: BugReportDeviceInfo = {};
-	if (typeof value.browser === "string") info.browser = value.browser;
-	if (typeof value.os === "string") info.os = value.os;
-	if (typeof value.screenResolution === "string") info.screenResolution = value.screenResolution;
-	if (typeof value.language === "string") info.language = value.language;
-	if (typeof value.userAgent === "string") info.userAgent = value.userAgent;
+	for (const key of ["browser", "os", "screenResolution", "language", "userAgent"] as const) {
+		const field = value[key];
+		if (typeof field === "string") {
+			if (field.length > MAX_DEVICE_INFO_CHARS) return null;
+			info[key] = field;
+		}
+	}
 	return info;
 }
 
@@ -81,6 +93,7 @@ function parseCreateBugReportInput(body: unknown): CreateBugReportInput | null {
 	if (!title || title.length > MAX_TITLE_CHARS) return null;
 	if (typeof body.description === "string" && body.description.length > MAX_TEXT_CHARS) return null;
 	if (typeof body.pageUrl === "string" && body.pageUrl.length > MAX_URL_CHARS) return null;
+	if (typeof body.mediaId === "string" && body.mediaId.length > MAX_MEDIA_ID_CHARS) return null;
 	if (typeof body.mediaTitle === "string" && body.mediaTitle.length > MAX_TITLE_CHARS) return null;
 
 	const description = optionalString(body, "description");
@@ -91,6 +104,8 @@ function parseCreateBugReportInput(body: unknown): CreateBugReportInput | null {
 	const mediaTitle = optionalString(body, "mediaTitle");
 	const logs = optionalString(body, "logs");
 	const deviceInfo = parseDeviceInfo(body.deviceInfo);
+	// Logs need no parse cap: the manager already keeps only their newest characters.
+	if (deviceInfo === null) return null;
 
 	return {
 		title,
@@ -191,7 +206,7 @@ export default definePlugin(config, {
 			access: "user",
 			handler: async ({ params, user }) => {
 				const id = params.id;
-				if (!id) {
+				if (!isValidRouteId(id)) {
 					return fail(400, "bug_reports.id_required");
 				}
 
@@ -279,7 +294,7 @@ export default definePlugin(config, {
 				const id = params.id;
 				const payload = parseUpdateBugReportInput(body);
 
-				if (!id) {
+				if (!isValidRouteId(id)) {
 					return fail(400, "bug_reports.id_required");
 				}
 
@@ -310,7 +325,7 @@ export default definePlugin(config, {
 			access: "user",
 			handler: async ({ params, user }) => {
 				const id = params.id;
-				if (!id) {
+				if (!isValidRouteId(id)) {
 					return fail(400, "bug_reports.id_required");
 				}
 

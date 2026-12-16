@@ -140,6 +140,35 @@ describe("trailers manager", () => {
 		expect(await manager.getStats()).toEqual({ cachedCount: 2_001, moviesCount: 2_001, showsCount: 0 });
 	});
 
+	test("concurrent discoveries of different trailers each count once", async () => {
+		const { manager } = await createManager();
+
+		const [first, second] = await Promise.all([manager.getTrailer("meta-1"), manager.getTrailer("meta-3")]);
+
+		expect(first?.trailerKey).toBe("abc123");
+		expect(second?.trailerKey).toBe("abc123");
+		expect(await manager.getStats()).toEqual({ cachedCount: 2, moviesCount: 2, showsCount: 0 });
+	});
+
+	test("concurrent discoveries of the same trailer count it once", async () => {
+		const { manager } = await createManager();
+
+		await Promise.all([manager.getTrailer("meta-1"), manager.getTrailer("meta-1")]);
+
+		expect(await manager.getStats()).toEqual({ cachedCount: 1, moviesCount: 1, showsCount: 0 });
+	});
+
+	test("a discovery drops the legacy trailers index", async () => {
+		const { manager, host } = await createManager({
+			trailers_index: ["meta-a"],
+		});
+
+		await manager.getTrailer("meta-3");
+
+		expect(await host.storage.get("trailers_index")).toBeUndefined();
+		expect(await manager.getStats()).toEqual({ cachedCount: 1, moviesCount: 1, showsCount: 0 });
+	});
+
 	test("long titles that share the truncated key prefix get different cache keys", async () => {
 		const sharedPrefix = "a".repeat(90);
 		const firstTitle = `${sharedPrefix} first ending`;

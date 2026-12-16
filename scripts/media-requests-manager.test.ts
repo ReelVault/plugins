@@ -309,6 +309,13 @@ describe("media request manager", () => {
 			{ title: "x".repeat(501), mediaType: "movie" },
 			{ title: "Ok", mediaType: "movie", overview: "x".repeat(5_001) },
 			{ title: "Ok", mediaType: "movie", notes: "x".repeat(5_001) },
+			{ title: "Ok", mediaType: "movie", providerId: "x".repeat(257) },
+			{ title: "Ok", mediaType: "movie", externalId: "x".repeat(257) },
+			{ title: "Ok", mediaType: "movie", tmdbId: "x".repeat(257) },
+			{ title: "Ok", mediaType: "movie", imdbId: "x".repeat(257) },
+			{ title: "Ok", mediaType: "movie", posterPath: "x".repeat(2_049) },
+			{ title: "Ok", mediaType: "movie", requestedByName: "x".repeat(501) },
+			{ title: "Ok", mediaType: "movie", requestedByName: "x".repeat(100_000) },
 		]) {
 			const response = await host.callRoute("POST", "/requests", { user, body });
 			expect(response.status, JSON.stringify(Object.keys(body))).toBe(400);
@@ -316,8 +323,82 @@ describe("media request manager", () => {
 
 		const accepted = await host.callRoute("POST", "/requests", {
 			user,
-			body: { title: "x".repeat(500), mediaType: "movie", overview: "x".repeat(5_000), notes: "x".repeat(5_000) },
+			body: {
+				title: "x".repeat(500),
+				mediaType: "movie",
+				overview: "x".repeat(5_000),
+				notes: "x".repeat(5_000),
+				providerId: "x".repeat(256),
+				externalId: "x".repeat(256),
+				tmdbId: "x".repeat(256),
+				imdbId: "x".repeat(256),
+				posterPath: "x".repeat(2_048),
+				requestedByName: "x".repeat(500),
+			},
 		});
 		expect(accepted.status).toBe(201);
+	});
+
+	test("scopes the external-id duplicate check to its provider", async () => {
+		const manager = new RequestsManager(createPluginTestHost(), config());
+		await manager.createRequest({ title: "Provider A title", mediaType: "movie", providerId: "provider-a", externalId: "42" }, alice);
+
+		// The same external id under another provider names a different title.
+		const other = await manager.createRequest(
+			{ title: "Provider B title", mediaType: "movie", providerId: "provider-b", externalId: "42" },
+			bob,
+		);
+		expect(other.providerId).toBe("provider-b");
+
+		await expect(
+			manager.createRequest({ title: "Another title", mediaType: "movie", providerId: "provider-a", externalId: "42" }, bob),
+		).rejects.toBeInstanceOf(RequestConflictError);
+	});
+
+	test("skips malformed stored requests instead of crashing the user-scoped list", async () => {
+		const host = createPluginTestHost();
+		const first = legacyRequest("legacy-1", "First legacy", "2024-01-01T00:00:00.000Z");
+		const second = legacyRequest("legacy-2", "Second legacy", "2024-01-02T00:00:00.000Z");
+		const shallow: Record<string, unknown> = { id: "shallow" };
+		const noUserId: Record<string, unknown> = {
+			...legacyRequest("bad-user", "Bad user", "2024-01-03T00:00:00.000Z"),
+			requestedBy: { userName: "No Id" },
+		};
+		const badStatus: Record<string, unknown> = {
+			...legacyRequest("bad-status", "Bad status", "2024-01-04T00:00:00.000Z"),
+			status: "bogus",
+		};
+		await host.storage.set("requests_list", [first, shallow, noUserId, badStatus, second]);
+		const manager = new RequestsManager(host, config());
+
+		expect((await manager.listRequests({ userId: "alice" })).map((request) => request.id)).toEqual(["legacy-2", "legacy-1"]);
+		expect(await manager.getSummary("alice")).toMatchObject({ total: 2, approved: 2 });
+		expect(await host.storage.get("requests_list")).toEqual([shallow, noUserId, badStatus]);
+	});
+
+	test("refuses route ids that cannot be storage keys with 400 instead of a host storage error", async () => {
+		const host = createPluginTestHost({
+			capabilities: {
+				declared: ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
+				granted: ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
+			},
+			config: config(),
+		});
+		await plugin.setup(host as unknown as Host);
+		const user = { id: "alice", role: "user", profileId: "alice-profile" };
+		const admin = { id: "admin", role: "admin", profileId: "admin-profile" };
+		const longId = "x".repeat(200);
+
+		for (const path of ["/requests/bad%2Fid", "/requests/bad id", `/requests/${longId}`]) {
+			const patch = await host.callRoute("PATCH", path, { user: admin, body: { status: "approved" } });
+			expect(patch.status, path).toBe(400);
+
+			const deletion = await host.callRoute("DELETE", path, { user });
+			expect(deletion.status, path).toBe(400);
+		}
+
+		// A well-formed id still reaches the lookup and answers 404 when absent.
+		const missing = await host.callRoute("DELETE", "/requests/does-not-exist-123", { user });
+		expect(missing.status).toBe(404);
 	});
 });

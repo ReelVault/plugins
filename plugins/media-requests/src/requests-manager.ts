@@ -92,10 +92,12 @@ export class RequestsManager {
 				);
 			}
 
-			// Deduplication check by external id or title+year
+			// Deduplication check by provider-namespaced external id, provider-native id, or title+year.
+			// An external id only names a title within its provider, so the comparison is keyed by
+			// `${providerId}:${externalId}` like every other provider lookup in this plugin.
 			const existing = all.find(
 				(r) =>
-					(input.externalId != null && r.externalId === input.externalId) ||
+					(input.externalId != null && `${r.providerId ?? ""}:${r.externalId ?? ""}` === `${input.providerId ?? ""}:${input.externalId}`) ||
 					(input.tmdbId != null && r.tmdbId === input.tmdbId) ||
 					(input.imdbId != null && r.imdbId === input.imdbId) ||
 					(r.title.toLowerCase() === input.title.toLowerCase() && r.year === input.year && r.mediaType === input.mediaType),
@@ -367,8 +369,47 @@ export class RequestsManager {
 	}
 }
 
+const REQUEST_STATUSES: ReadonlySet<string> = new Set(["pending", "approved", "in_progress", "available", "rejected"]);
+const REQUEST_MEDIA_TYPES: ReadonlySet<string> = new Set(["movie", "tv_show"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isOptionalString(value: unknown): boolean {
+	return value === undefined || typeof value === "string";
+}
+
+/**
+ * Deep enough for every field the manager dereferences (`requestedBy.userId`, the
+ * dedupe/summary/status fields, the timestamps): a shallow `{id}` entry must be
+ * dropped as malformed instead of crashing the user-scoped list.
+ */
 function isMediaRequest(value: unknown): value is MediaRequest {
-	return typeof value === "object" && value !== null && "id" in value && typeof value.id === "string";
+	if (!isRecord(value)) return false;
+	if (!(typeof value.id === "string" && value.id !== "")) return false;
+	if (typeof value.title !== "string") return false;
+	if (typeof value.mediaType !== "string" || !REQUEST_MEDIA_TYPES.has(value.mediaType)) return false;
+	if (typeof value.status !== "string" || !REQUEST_STATUSES.has(value.status)) return false;
+	if (typeof value.createdAt !== "string" || typeof value.updatedAt !== "string") return false;
+	if (!isRecord(value.requestedBy) || typeof value.requestedBy.userId !== "string" || value.requestedBy.userId === "") return false;
+	if (!(isOptionalString(value.requestedBy.profileId) && isOptionalString(value.requestedBy.userName))) return false;
+	if (value.year !== undefined && (typeof value.year !== "number" || !Number.isFinite(value.year))) return false;
+	for (const key of [
+		"tmdbId",
+		"imdbId",
+		"providerId",
+		"externalId",
+		"posterPath",
+		"overview",
+		"notes",
+		"availableAt",
+		"matchedMetadataId",
+	] as const) {
+		if (!isOptionalString(value[key])) return false;
+	}
+
+	return true;
 }
 
 function isStringArray(value: unknown): value is string[] {

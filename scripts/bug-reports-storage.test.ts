@@ -216,6 +216,13 @@ describe("bug report storage", () => {
 			{ title: "Ok", description: "x".repeat(2_001) },
 			{ title: "Ok", pageUrl: "x".repeat(2_049) },
 			{ title: "Ok", mediaTitle: "x".repeat(501) },
+			{ title: "Ok", mediaId: "x".repeat(257) },
+			{ title: "Ok", deviceInfo: { browser: "x".repeat(513) } },
+			{ title: "Ok", deviceInfo: { os: "x".repeat(513) } },
+			{ title: "Ok", deviceInfo: { screenResolution: "x".repeat(513) } },
+			{ title: "Ok", deviceInfo: { language: "x".repeat(513) } },
+			{ title: "Ok", deviceInfo: { userAgent: "x".repeat(513) } },
+			{ title: "Ok", deviceInfo: { userAgent: "x".repeat(100_000) } },
 		]) {
 			const response = await host.callRoute("POST", "/reports", { user, body });
 			expect(response.status, JSON.stringify(Object.keys(body))).toBe(400);
@@ -223,10 +230,75 @@ describe("bug report storage", () => {
 
 		const accepted = await host.callRoute("POST", "/reports", {
 			user,
-			body: { title: "x".repeat(500), description: "x".repeat(2_000), pageUrl: "x".repeat(2_048), mediaTitle: "x".repeat(500) },
+			body: {
+				title: "x".repeat(500),
+				description: "x".repeat(2_000),
+				pageUrl: "x".repeat(2_048),
+				mediaId: "x".repeat(256),
+				mediaTitle: "x".repeat(500),
+				deviceInfo: {
+					browser: "x".repeat(512),
+					os: "x".repeat(512),
+					screenResolution: "x".repeat(512),
+					language: "x".repeat(512),
+					userAgent: "x".repeat(512),
+				},
+			},
 		});
 		expect(accepted.status).toBe(201);
 		expect(host.createdAdminNotifications).toHaveLength(1);
 		expect(host.createdAdminNotifications[0]?.message).toBe("Category: general, Priority: medium");
+	});
+
+	test("keeps only the newest log characters submitted over the route", async () => {
+		const host = createPluginTestHost({
+			capabilities: {
+				declared: ["httpRoute", "storage", "jobs", "notification"],
+				granted: ["httpRoute", "storage", "jobs", "notification"],
+			},
+			config,
+		});
+		await plugin.setup(host as unknown as Host);
+		const user = { id: "alice", role: "user", profileId: "alice-profile" };
+
+		const response = await host.callRoute("POST", "/reports", {
+			user,
+			body: { title: "Long logs", logs: `${"x".repeat(20_000)}END` },
+		});
+
+		expect(response.status).toBe(201);
+		const body = response.body as { report: BugReport };
+		expect(body.report.logs?.length).toBe(16_000);
+		expect(body.report.logs?.endsWith("END")).toBe(true);
+	});
+
+	test("refuses route ids that cannot be storage keys with 400 instead of a host storage error", async () => {
+		const host = createPluginTestHost({
+			capabilities: {
+				declared: ["httpRoute", "storage", "jobs", "notification"],
+				granted: ["httpRoute", "storage", "jobs", "notification"],
+			},
+			config,
+		});
+		await plugin.setup(host as unknown as Host);
+		const user = { id: "alice", role: "user", profileId: "alice-profile" };
+		const admin = { id: "admin", role: "admin", profileId: "admin-profile" };
+		const longId = "x".repeat(200);
+
+		for (const path of ["/reports/item/bad%2Fid", "/reports/item/bad id", `/reports/item/${longId}`]) {
+			const response = await host.callRoute("GET", path, { user });
+			expect(response.status, path).toBe(400);
+		}
+		for (const path of ["/reports/bad%2Fid", `/reports/${longId}`]) {
+			const patch = await host.callRoute("PATCH", path, { user: admin, body: { status: "closed" } });
+			expect(patch.status, path).toBe(400);
+
+			const deletion = await host.callRoute("DELETE", path, { user });
+			expect(deletion.status, path).toBe(400);
+		}
+
+		// A well-formed id still reaches the lookup and answers 404 when absent.
+		const missing = await host.callRoute("GET", "/reports/item/does-not-exist-123", { user });
+		expect(missing.status).toBe(404);
 	});
 });

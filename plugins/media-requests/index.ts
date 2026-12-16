@@ -21,6 +21,16 @@ const DISCOVERY_CATEGORIES: ReadonlySet<string> = new Set([
 /** Free-text caps at parse time: past these the stored value would breach the host's 64 KiB limit (HTTP 500) instead of a clean 400. */
 const MAX_TITLE_CHARS = 500;
 const MAX_TEXT_CHARS = 5_000;
+const MAX_ID_CHARS = 256;
+const MAX_POSTER_PATH_CHARS = 2_048;
+const MAX_REQUESTER_NAME_CHARS = 500;
+/** Route ids become storage keys (`media_request_<id>`): the host caps keys at 128 chars with a restricted charset, so an id outside this shape is a client error (400), not a storage failure (500). Generated ids are UUIDs; the shape also admits the shorter ids earlier versions stored. */
+const MAX_ROUTE_ID_CHARS = 100;
+const ROUTE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+function isValidRouteId(id: string | undefined): id is string {
+	return id !== undefined && id.length <= MAX_ROUTE_ID_CHARS && ROUTE_ID_PATTERN.test(id);
+}
 
 function parseMediaType(value: string | undefined): ProviderMediaType {
 	return value === "tv_show" ? "tv_show" : "movie";
@@ -65,6 +75,12 @@ function parseCreateRequestInput(body: unknown): CreateMediaRequestInput | null 
 	if (!(title && mediaType) || title.length > MAX_TITLE_CHARS) return null;
 	if (typeof body.overview === "string" && body.overview.length > MAX_TEXT_CHARS) return null;
 	if (typeof body.notes === "string" && body.notes.length > MAX_TEXT_CHARS) return null;
+	if (typeof body.providerId === "string" && body.providerId.length > MAX_ID_CHARS) return null;
+	if (typeof body.externalId === "string" && body.externalId.length > MAX_ID_CHARS) return null;
+	if (typeof body.tmdbId === "string" && body.tmdbId.length > MAX_ID_CHARS) return null;
+	if (typeof body.imdbId === "string" && body.imdbId.length > MAX_ID_CHARS) return null;
+	if (typeof body.posterPath === "string" && body.posterPath.length > MAX_POSTER_PATH_CHARS) return null;
+	if (typeof body.requestedByName === "string" && body.requestedByName.length > MAX_REQUESTER_NAME_CHARS) return null;
 
 	const year = typeof body.year === "number" && Number.isFinite(body.year) ? Math.floor(body.year) : undefined;
 	const providerId = optionalString(body, "providerId");
@@ -357,7 +373,7 @@ export default definePlugin(config, {
 			handler: async ({ params, body }) => {
 				const id = params.id;
 
-				if (!id) {
+				if (!isValidRouteId(id)) {
 					return { status: 400, body: { code: "requests.id_required", error: "Missing request ID." } };
 				}
 
@@ -396,7 +412,7 @@ export default definePlugin(config, {
 			access: "user",
 			handler: async ({ params, user }) => {
 				const id = params.id;
-				if (!id) {
+				if (!isValidRouteId(id)) {
 					return { status: 400, body: { code: "requests.id_required", error: "Missing request ID." } };
 				}
 
