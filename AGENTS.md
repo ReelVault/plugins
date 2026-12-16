@@ -10,6 +10,9 @@ and the author-facing plugin checker in `scripts/`. Load the
 ```sh
 bun install
 bun run check-plugin [--dir plugins/<id>] [--strict-tests]   # one plugin; with no --dir inside a plugin dir it checks that plugin, at the repo root it scans plugins/ + test-plugins/, elsewhere it reports the missing plugin.json and stops
+bun run bump-plugin <dir> <version> [--write]   # one plugin's version in every mirror + changelog heading (dry-run by default)
+bun run bump-sdk <version> [--write]            # the SDK pin in every official plugin (then bun install per dir)
+bun run check-catalog-freshness   # warns when a plugin version is not the committed dist catalog version
 bun run build-catalog   # zip every plugin + write dist/reelvault-catalog.json (WRITE-heavy; Tier 3 only)
 bun run test            # bun test scripts/ plugins/ test-plugins/  (catalog/checker, official-plugin and test-plugin suites; accepts a file: bun test scripts/<file>.test.ts)
 bun run lint            # biome check . && oxlint --type-aware (read-only)
@@ -60,12 +63,22 @@ narrowest capability + permission reason, host-only APIs):
   rule that seems wrong → stop and ask.
 - `catalog.json` `sidecar` metadata (category, homepage, changelog, iconUrl) is
   hand-maintained per plugin; `dist/reelvault-catalog.json` is generated from it
-  by `build-catalog` — edit the sidecar, regenerate the catalog.
+  by `build-catalog` — edit the sidecar, regenerate the catalog. The changelog
+  text carries no leading `X.Y.Z:` prefix: the catalog entry already has
+  `version` and the admin UI renders it beside the text.
 
 ## Scripts (`scripts/`)
 
 - `check-plugin.ts` — author-facing checker (manifest, sources, UI); `--strict-tests`
   promotes test-presence warnings. Its library is `scripts/lib/check-plugin/`.
+- `bump-plugin.ts` — rewrites one plugin's `plugin.json`/`package.json`/`ui.json`/
+  `ui/package.json` versions together and promotes `# Unreleased` (or keeps an
+  existing `# v<version>`); never writes changelog prose. Dry-run by default.
+- `bump-sdk.ts` — rewrites the `@reelvault/sdk` pin in `plugins/*/package.json`
+  (and `ui/package.json` when mirrored); `--write` runs `bun install` per
+  directory so `bun.lock` is only ever written by bun.
+- `check-catalog-freshness.ts` — warning-only comparison of each `plugin.json`
+  version with the committed `dist/reelvault-catalog.json` entry.
 - `build-catalog.ts` — bundles each plugin (`@reelvault/sdk/*` stays external),
   builds `ui/`, compiles `ui/schema*.ts`, patches `plugin.json` in the zip, hashes.
 - `check-compat.1.4.0.ts` — compatibility audit for a target server version.

@@ -1,7 +1,7 @@
 {
 	"name": "org.reelvault.requests-ui",
 	"private": true,
-	"version": "1.0.0",
+	"version": "1.0.6",
 	"type": "module",
 	"scripts": {
 		"build": "vite build"

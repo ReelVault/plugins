@@ -5,6 +5,9 @@
 	"type": "module",
 	"scripts": {
 		"build-catalog": "bun scripts/build-catalog.ts",
+		"bump-plugin": "bun scripts/bump-plugin.ts",
+		"bump-sdk": "bun scripts/bump-sdk.ts",
+		"check-catalog-freshness": "bun scripts/check-catalog-freshness.ts",
 		"check-compat": "bun scripts/check-compat.1.4.0.ts",
 		"check-plugin": "bun scripts/check-plugin.ts",
 		"build:ui": "bunx tsc -p test-plugins/watch-together/ui/tsconfig.json",

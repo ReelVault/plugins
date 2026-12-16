@@ -1,7 +1,7 @@
 {
 	"name": "org.reelvault.trailers-ui",
 	"private": true,
-	"version": "1.0.0",
+	"version": "1.0.3",
 	"type": "module",
 	"devDependencies": {
 		"typescript": "^7.0.2"

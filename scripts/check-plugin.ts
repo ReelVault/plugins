@@ -28,6 +28,7 @@ import { checkSources, sourceFiles, TEST_FILE_PATTERN } from "./lib/check-plugin
 import { checkUi } from "./lib/check-plugin/ui";
 
 const USAGE = "Usage: bun run check-plugin [--dir <plugin-dir>] [--json] [--strict-tests]";
+const SEMVER_LINE_PATTERN = /^(\d+)\.(\d+)\./;
 
 /** Collections a no-`--dir` run at the repository root scans, beside the single-plugin cwd case. */
 const PLUGIN_ROOTS = ["plugins", "test-plugins"] as const;
@@ -182,21 +183,28 @@ async function checkVersionSync(
 	add: ReturnType<typeof createAdd>,
 ): Promise<void> {
 	if (manifest?.version === undefined) return;
-	const pkgDoc = await readJsonDocument(join(pluginDir, "package.json"), "package.json", add, false);
-	if (pkgDoc === undefined) return;
+	await checkVersionFile(pluginDir, "package.json", manifest.version, add);
+	// The UI package is private and never published, but it mirrors the plugin
+	// release too: one bump command keeps every manifest on the same version.
+	await checkVersionFile(pluginDir, join("ui", "package.json"), manifest.version, add);
+}
 
-	const version = pkgDoc.value.version;
+async function checkVersionFile(pluginDir: string, file: string, pluginVersion: string, add: ReturnType<typeof createAdd>): Promise<void> {
+	const doc = await readJsonDocument(join(pluginDir, file), file, add, false);
+	if (doc === undefined) return;
+
+	const version = doc.value.version;
 	if (typeof version !== "string") {
-		add("package.json", jsonLine(pkgDoc.text, ["version"]), "error", "VERSION_MISMATCH", "package.json version must be a non-empty string");
+		add(file, jsonLine(doc.text, ["version"]), "error", "VERSION_MISMATCH", `${file} version must be a non-empty string`);
 		return;
 	}
-	if (version !== manifest.version)
+	if (version !== pluginVersion)
 		add(
-			"package.json",
-			jsonLine(pkgDoc.text, ["version"]),
+			file,
+			jsonLine(doc.text, ["version"]),
 			"error",
 			"VERSION_MISMATCH",
-			`package.json version '${version}' does not match plugin.json version '${manifest.version}'`,
+			`${file} version '${version}' does not match plugin.json version '${pluginVersion}'`,
 		);
 }
 
@@ -222,15 +230,43 @@ async function checkMinServerVersion(
 	const sdkVersion = await installedSdkVersion();
 	if (sdkVersion === undefined) return;
 
+	const line = jsonLine(await pluginManifestText(pluginDir), ["minServerVersion"]);
 	const order = compareSemver(manifest.minServerVersion, sdkVersion);
 	if (order !== undefined && order > 0)
 		add(
 			"plugin.json",
-			jsonLine(await pluginManifestText(pluginDir), ["minServerVersion"]),
+			line,
 			"warning",
 			"MIN_SERVER_VERSION_NEWER",
 			`minServerVersion '${manifest.minServerVersion}' is newer than the installed SDK ${sdkVersion}; install a newer SDK or lower the requirement`,
 		);
+
+	// The SDK is latest-only: a plugin built against this line may call exports
+	// an older declared floor does not provide, so flag a floor on an older line.
+	const floor = semverLine(manifest.minServerVersion);
+	const installed = semverLine(sdkVersion);
+	if (floor !== undefined && installed !== undefined && compareLines(floor, installed) < 0)
+		add(
+			"plugin.json",
+			line,
+			"warning",
+			"MIN_SERVER_VERSION_OLDER",
+			`minServerVersion '${manifest.minServerVersion}' is older than the installed SDK line ${installed[0]}.${installed[1]} (${sdkVersion}); the plugin may use exports the declared floor does not provide`,
+		);
+}
+
+/** Major.minor release line of a semver, e.g. [1, 6] for 1.6.1. */
+function semverLine(version: string): readonly [number, number] | undefined {
+	const match = SEMVER_LINE_PATTERN.exec(version);
+	if (match === null) return undefined;
+
+	return [Number(match[1]), Number(match[2])];
+}
+
+function compareLines(left: readonly [number, number], right: readonly [number, number]): number {
+	if (left[0] !== right[0]) return left[0] - right[0];
+
+	return left[1] - right[1];
 }
 
 /** Reads the SDK's own version instead of pinning it in the checker. */

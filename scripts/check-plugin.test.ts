@@ -52,6 +52,14 @@ function setup(): void {
 	write("index.ts", 'await host.storage.set("key", 1);\n');
 }
 
+/** The SDK the checker compares against, read at test time so a bump keeps these tests honest. */
+async function installedSdkVersion(): Promise<string> {
+	const loaded: unknown = (await import("@reelvault/sdk/package.json")).default;
+	if (typeof loaded === "object" && loaded !== null && "version" in loaded && typeof loaded.version === "string") return loaded.version;
+
+	throw new Error("installed SDK version unavailable");
+}
+
 function repeated<T>(count: number, make: (index: number) => T): T[] {
 	return Array.from({ length: count }, (_, index) => make(index));
 }
@@ -1058,6 +1066,19 @@ describe("check-plugin", () => {
 		]);
 	});
 
+	test("checks the mirrored ui/package.json version too", async () => {
+		setup();
+		write("ui/package.json", JSON.stringify({ name: "demo-ui", private: true, version: "1.0.0" }));
+
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		write("ui/package.json", JSON.stringify({ name: "demo-ui", private: true, version: "1.0.1" }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([
+			[...TESTS_MISSING],
+			["VERSION_MISMATCH", "ui/package.json version '1.0.1' does not match plugin.json version '1.0.0'"],
+		]);
+	});
+
 	test("rejects a changelog heading for a different version", async () => {
 		setup();
 		write("changelog.md", "# v0.9.0\n\n- Changed something.\n");
@@ -1130,6 +1151,44 @@ describe("check-plugin", () => {
 		expect(summary(report)).toEqual([
 			["CHANGELOG_VERSION_MISMATCH", "changelog.md must declare '# v1.0.0-rc.1' (found '# v1.0.0')"],
 			[...TESTS_MISSING],
+		]);
+	});
+
+	test("warns when minServerVersion is older than the installed SDK line", async () => {
+		const sdkVersion = await installedSdkVersion();
+		const [major = 0, minor = 0] = sdkVersion.split(".").map(Number);
+		const older = major > 0 ? `${major - 1}.0.0` : "0.0.0";
+		setup();
+		write("plugin.json", manifest({ minServerVersion: older }));
+
+		const report = await runCheckPlugin({ dir });
+
+		expect(report.ok).toBe(true);
+		expect(summary(report)).toEqual([
+			[...TESTS_MISSING],
+			[
+				"MIN_SERVER_VERSION_OLDER",
+				`minServerVersion '${older}' is older than the installed SDK line ${major}.${minor} (${sdkVersion}); the plugin may use exports the declared floor does not provide`,
+			],
+		]);
+	});
+
+	test("accepts the same SDK line and still warns when minServerVersion is newer", async () => {
+		const sdkVersion = await installedSdkVersion();
+		const [major = 0, minor = 0] = sdkVersion.split(".").map(Number);
+		setup();
+		write("plugin.json", manifest({ minServerVersion: `${major}.${minor}.0` }));
+
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		const newer = `${major}.${minor + 1}.0`;
+		write("plugin.json", manifest({ minServerVersion: newer }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([
+			[...TESTS_MISSING],
+			[
+				"MIN_SERVER_VERSION_NEWER",
+				`minServerVersion '${newer}' is newer than the installed SDK ${sdkVersion}; install a newer SDK or lower the requirement`,
+			],
 		]);
 	});
 
@@ -1711,6 +1770,7 @@ describe("check-plugin", () => {
 	test("agrees with the SDK manifest validator on a shared valid/invalid corpus", async () => {
 		write("package.json", JSON.stringify({ version: "1.0.0" }));
 		write("index.ts", 'await host.storage.set("key", 1);\n');
+		const [sdkMajor = 0, sdkMinor = 0] = (await installedSdkVersion()).split(".").map(Number);
 
 		const valid: Array<[string, Record<string, unknown>]> = [
 			[
@@ -1724,7 +1784,7 @@ describe("check-plugin", () => {
 					description: "Demo plugin",
 					homepage: "https://example.com/plugins/demo",
 					license: "MIT",
-					minServerVersion: "1.0.0",
+					minServerVersion: `${sdkMajor}.${sdkMinor}.0`,
 					csp: { "img-src": ["https://images.example.com"] },
 					isolation: "in-process",
 					contributes: {
