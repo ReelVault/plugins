@@ -528,6 +528,7 @@ describe("check-plugin", () => {
 			// Destructuring binds the same host method; the call is not the global fetch.
 			'const { fetch } = host.http;\nawait fetch("https://example.com");\n',
 			'const { fetch: f } = host.http;\nawait f("https://example.com");\n',
+			'const { fetch }: PluginHttp = host.http;\nawait fetch("https://example.com");\n',
 		]) {
 			write("index.ts", source);
 
@@ -537,6 +538,10 @@ describe("check-plugin", () => {
 				[...TESTS_MISSING],
 			]);
 		}
+
+		// A type annotation is not a destructuring pattern: F is a type, not host.http.fetch.
+		write("index.ts", "const opts: { fetch: F } = host.http;\nF(url);\n");
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
 
 		write("plugin.json", manifest({ capabilities: ["httpFetch"] }));
 		for (const source of [
@@ -657,17 +662,21 @@ describe("check-plugin", () => {
 			"while (host.http.fetch) {}\n",
 			"while (((host.http.fetch))) {}\n",
 			"switch (host.http.fetch) {}\n",
+			// The `(` after the test's own `)` starts a separate expression.
+			"if ((host.http.fetch)) (url)()\n",
 		]) {
 			write("index.ts", source);
 			expect(summary(await runCheckPlugin({ dir })), source).toEqual([[...TESTS_MISSING]]);
 		}
 
-		// A parenthesized reference that is then called is still an invocation.
-		write("index.ts", "if ((host.http.fetch)(url)) {}\n");
-		expect(summary(await runCheckPlugin({ dir }))).toEqual([
-			["HOST_CAPABILITY_UNDECLARED", "host.http.fetch requires capability 'httpFetch' which is not declared in plugin.json"],
-			[...TESTS_MISSING],
-		]);
+		// A parenthesized reference that is then called is still an invocation, however deeply parenthesized.
+		for (const source of ["if ((host.http.fetch)(url)) {}\n", "if (((host.http.fetch))()) {}\n"]) {
+			write("index.ts", source);
+			expect(summary(await runCheckPlugin({ dir })), source).toEqual([
+				["HOST_CAPABILITY_UNDECLARED", "host.http.fetch requires capability 'httpFetch' which is not declared in plugin.json"],
+				[...TESTS_MISSING],
+			]);
+		}
 
 		// Handing the method over as a ternary branch value is still a passed-as-value use.
 		write("index.ts", "const x = cond ? host.http.fetch : fallback;\n");

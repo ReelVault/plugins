@@ -735,6 +735,8 @@ function aliasBindings(tokens: TokenList, index: number): { list: AliasBinding[]
 	if (!(isPunctuation(tokens[after], "=") && isName(tokens[after + 1], "host"))) return undefined;
 	const open = matchingOpenBrace(tokens, index);
 	if (open === undefined) return undefined;
+	// A `{` right after `:` is a type annotation (`const opts: { fetch: F } = host.http`), not a pattern.
+	if (isPunctuation(tokens[open - 1], ":")) return undefined;
 	const list = destructuredBindings(tokens, open, index);
 	if (list.length === 0) return undefined;
 
@@ -1045,7 +1047,7 @@ function isValueContext(tokens: TokenList, index: number): boolean {
 		while (isPunctuation(tokens[open - 1], "(")) open -= 1;
 		const beforeParen = tokens[open - 1];
 		if (isName(beforeParen, "if") || isName(beforeParen, "while") || isName(beforeParen, "switch") || isName(beforeParen, "for"))
-			return isInvokedAfterParens(tokens, index - 1);
+			return isInvokedAfterParens(tokens, index - 1, open);
 
 		return true;
 	}
@@ -1060,8 +1062,11 @@ function isValueContext(tokens: TokenList, index: number): boolean {
 /**
  * True when the parenthesized expression opened at `openIndex` is invoked right
  * after it closes -- `(host.http.fetch)(url)` or `(host.http.fetch)?.()`.
+ * `testIndex` is the `(` of the enclosing if/while/switch/for test: nothing
+ * after that test's closing paren can invoke the expression.
  */
-function isInvokedAfterParens(tokens: TokenList, openIndex: number): boolean {
+function isInvokedAfterParens(tokens: TokenList, openIndex: number, testIndex: number): boolean {
+	const testClose = matchingCloseParen(tokens, testIndex);
 	let depth = 0;
 	for (let index = openIndex; index < tokens.length; index += 1) {
 		const token = tokens[index];
@@ -1071,7 +1076,10 @@ function isInvokedAfterParens(tokens: TokenList, openIndex: number): boolean {
 			depth -= 1;
 			if (depth > 0) continue;
 
-			const next = index + 1;
+			// Enclosing parens may wrap the expression before it is called:
+			// `if (((host.http.fetch))())`. The test's own `)` ends the test.
+			let next = index + 1;
+			while (next < testClose && isPunctuation(tokens[next], ")")) next += 1;
 			if (isPunctuation(tokens[next], "(")) return true;
 
 			return isPunctuation(tokens[next], "?") && isPunctuation(tokens[next + 1], ".") && isPunctuation(tokens[next + 2], "(");
@@ -1079,6 +1087,20 @@ function isInvokedAfterParens(tokens: TokenList, openIndex: number): boolean {
 	}
 
 	return false;
+}
+
+/** The `)` matching the `(` at `openIndex`; other brackets do not affect paren depth. */
+function matchingCloseParen(tokens: TokenList, openIndex: number): number {
+	let depth = 0;
+	for (let index = openIndex; index < tokens.length; index += 1) {
+		if (isPunctuation(tokens[index], "(")) depth += 1;
+		else if (isPunctuation(tokens[index], ")")) {
+			depth -= 1;
+			if (depth === 0) return index;
+		}
+	}
+
+	return tokens.length;
 }
 
 /**
