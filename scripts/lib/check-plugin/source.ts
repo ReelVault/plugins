@@ -181,7 +181,8 @@ export function checkSource(text: string, file: string, declared: ReadonlySet<st
 		return;
 	}
 	const tokens = parsed.tokens;
-	const aliases = hostAliases(tokens);
+	const aliasScan = hostAliases(tokens);
+	const aliases = aliasScan.aliases;
 	for (let index = 0; index < tokens.length; index += 1) {
 		const token = tokens[index];
 		if (token === undefined || ALLOW_PATTERN.test(lines[token.line - 1] ?? "")) continue;
@@ -192,7 +193,11 @@ export function checkSource(text: string, file: string, declared: ReadonlySet<st
 			continue;
 		}
 
-		const call = hostCall(tokens, index) ?? aliasCall(tokens, index, aliases);
+		const call =
+			hostCall(tokens, index) ??
+			aliasCall(tokens, index, aliases) ??
+			hostValueCall(tokens, index, aliasScan.hostTokenIndexes) ??
+			aliasValueCall(tokens, index, aliases);
 		if (call !== undefined) checkHostCall(call, declared, file, token.line, add);
 	}
 }
@@ -500,23 +505,34 @@ function isPunctuation(token: Token | undefined, punctuation: string): boolean {
 	return token?.kind === "punct" && token.text === punctuation;
 }
 
+/** A `(` at `cursor`, allowing the optional-call form `?.(` (lexed as separate `?` and `.` tokens). */
+function isCallAt(tokens: TokenList, cursor: number): boolean {
+	let index = cursor;
+	if (isPunctuation(tokens[index], "?") && isPunctuation(tokens[index + 1], ".")) index += 2;
+
+	return isPunctuation(tokens[index], "(");
+}
+
 function forbiddenMessage(tokens: TokenList, index: number): string | undefined {
 	const token = tokens[index];
 	if (token === undefined) return undefined;
 	const previous = tokens[index - 1];
-	const next = tokens[index + 1];
-	const isCall = isPunctuation(next, "(");
+	const isCall = isCallAt(tokens, index + 1);
 	const isBare = !(isPunctuation(previous, ".") || isPunctuation(previous, "?"));
+
+	const globalForbidden = forbiddenGlobalMessage(tokens, index);
+	if (globalForbidden !== undefined) return globalForbidden;
 
 	if (isName(token, "fetch") && isCall && isBare) return "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)";
 	if (isName(token, "eval") && isCall && isBare) return "eval( is not allowed; use declarative schema nodes";
-	if (isName(token, "new") && isName(tokens[index + 1], "Function") && isPunctuation(tokens[index + 2], "("))
+	if (isName(token, "new") && isName(tokens[index + 1], "Function") && isCallAt(tokens, index + 2))
 		return "new Function( is not allowed; use declarative schema nodes";
-	if (isName(token, "Bun") && isBare && isName(tokens[index + 2], "spawn"))
+	const member = readHostSegment(tokens, index + 1);
+	if (isName(token, "Bun") && isBare && member?.name === "spawn")
 		return "Bun.spawn is not allowed; use host.ffmpeg (declare ffmpegRun) or host.http.fetch (declare httpFetch)";
-	if (isName(token, "Bun") && isBare && isName(tokens[index + 2], "connect"))
+	if (isName(token, "Bun") && isBare && member?.name === "connect")
 		return "Bun.connect is not allowed; use host.http.fetch (declare httpFetch)";
-	if (isName(token, "process") && isBare && isName(tokens[index + 2], "env")) return "process.env is not allowed; use host.config";
+	if (isName(token, "process") && isBare && member?.name === "env") return "process.env is not allowed; use host.config";
 
 	if (token.kind === "string") {
 		if (!isModuleSpecifier(tokens, index)) return undefined;
@@ -527,6 +543,35 @@ function forbiddenMessage(tokens: TokenList, index: number): string | undefined 
 	}
 
 	return undefined;
+}
+
+/**
+ * `globalThis.<api>` / `window.<api>` (dot, bracket or optional forms) reach the
+ * same globals as the bare names, so they normalize to the bare-name diagnostics.
+ * Anchored at the global-object token so the member token does not double-report.
+ */
+function forbiddenGlobalMessage(tokens: TokenList, index: number): string | undefined {
+	if (!(isName(tokens[index], "globalThis") || isName(tokens[index], "window"))) return undefined;
+	const previous = tokens[index - 1];
+	if (isPunctuation(previous, ".") || isPunctuation(previous, "?")) return undefined;
+
+	const member = readHostSegment(tokens, index + 1);
+	if (member === undefined) return undefined;
+	const bunMember = member.name === "Bun" ? readHostSegment(tokens, member.next) : undefined;
+
+	let message: string | undefined;
+	if (member.name === "fetch" && isCallAt(tokens, member.next))
+		message = "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)";
+	else if (member.name === "eval" && isCallAt(tokens, member.next)) message = "eval( is not allowed; use declarative schema nodes";
+	else if (member.name === "Function" && isName(previous, "new") && isCallAt(tokens, member.next))
+		message = "new Function( is not allowed; use declarative schema nodes";
+	else if (bunMember?.name === "spawn")
+		message = "Bun.spawn is not allowed; use host.ffmpeg (declare ffmpegRun) or host.http.fetch (declare httpFetch)";
+	else if (bunMember?.name === "connect") message = "Bun.connect is not allowed; use host.http.fetch (declare httpFetch)";
+	else if (member.name === "process" && readHostSegment(tokens, member.next)?.name === "env")
+		message = "process.env is not allowed; use host.config";
+
+	return message;
 }
 
 function isModuleSpecifier(tokens: TokenList, index: number): boolean {
@@ -549,13 +594,29 @@ function hostCall(tokens: TokenList, index: number): HostCall | undefined {
 	let cursor = second.next;
 	// `host.realtime.rooms.<method>(` is the one three-segment host namespace.
 	const third = readHostSegment(tokens, cursor);
+	let methodFromThirdSegment = false;
 	if (third !== undefined) {
-		namespace = `${first.name}.${second.name}`;
-		method = third.name;
-		cursor = third.next;
+		if (isFunctionInvocationSegment(third.name) && !Object.hasOwn(HOST_CAPABILITIES, `${first.name}.${second.name}`)) {
+			// `host.http.fetch.bind(...)`: the invocation helper applies to the method itself.
+			cursor = third.next;
+		} else {
+			namespace = `${first.name}.${second.name}`;
+			method = third.name;
+			cursor = third.next;
+			methodFromThirdSegment = true;
+		}
+	}
+	if (methodFromThirdSegment) {
+		const extra = readHostSegment(tokens, cursor);
+		if (extra !== undefined && isFunctionInvocationSegment(extra.name)) cursor = extra.next;
 	}
 
 	return finishHostCall(tokens, cursor, namespace, method);
+}
+
+/** `bind` / `call` / `apply`: invoking a host method through Function.prototype still invokes that method. */
+function isFunctionInvocationSegment(name: string): boolean {
+	return name === "bind" || name === "call" || name === "apply";
 }
 
 /** Builds the call once the namespace/method and the cursor just past them are known. */
@@ -587,8 +648,9 @@ interface HostAlias {
 /**
  * Lexical alias scan: `name = host.<path>` where the path ends the assignment
  * (not a call), with an optional `: Type` annotation before the `=`, an
- * optional `as Type` cast after the path, and the assignment ending at a
- * statement boundary (`; , ) ] }` or the end of the line). Aliases are
+ * optional `as Type` cast or `satisfies Type` check after the path, and the
+ * assignment ending at a statement boundary (`; , ) ] }` or the end of the
+ * line). Aliases are
  * file-global after their assignment (the last assignment wins): shadowing
  * and reassignment are not tracked. Deliberately narrow -- destructuring
  * (`const { http } = host`), values passed through parameters or returned
@@ -596,8 +658,15 @@ interface HostAlias {
  * references stay unchecked, like any other indirect access the token scan
  * cannot resolve.
  */
-function hostAliases(tokens: TokenList): ReadonlyMap<string, HostAlias> {
+interface HostAliasScan {
+	readonly aliases: ReadonlyMap<string, HostAlias>;
+	/** Token index of each `host` that is an alias assignment's right-hand side. */
+	readonly hostTokenIndexes: ReadonlySet<number>;
+}
+
+function hostAliases(tokens: TokenList): HostAliasScan {
 	const aliases = new Map<string, HostAlias>();
+	const hostTokenIndexes = new Set<number>();
 	for (let index = 0; index < tokens.length; index += 1) {
 		const token = tokens[index];
 		if (token?.kind !== "name") continue;
@@ -606,6 +675,7 @@ function hostAliases(tokens: TokenList): ReadonlyMap<string, HostAlias> {
 		let cursor = index + 1;
 		if (isPunctuation(tokens[cursor], ":")) cursor = skipTypeTokens(tokens, cursor + 1);
 		if (!(isPunctuation(tokens[cursor], "=") && isName(tokens[cursor + 1], "host"))) continue;
+		const hostIndex = cursor + 1;
 		cursor += 2;
 
 		const segments: string[] = [];
@@ -616,16 +686,19 @@ function hostAliases(tokens: TokenList): ReadonlyMap<string, HostAlias> {
 			cursor = segment.next;
 		}
 		if (segments.length === 0) continue;
-		if (isName(tokens[cursor], "as")) cursor = skipTypeTokens(tokens, cursor + 1);
+		while (isName(tokens[cursor], "as") || isName(tokens[cursor], "satisfies")) cursor = skipTypeTokens(tokens, cursor + 1);
 		// Only a completed assignment counts: a call, a longer path, or a type
 		// argument list belongs to a different expression.
 		if (!isAssignmentBoundary(tokens, cursor)) continue;
 
 		const alias = resolveHostAlias(segments, index);
-		if (alias !== undefined) aliases.set(token.text, alias);
+		if (alias !== undefined) {
+			aliases.set(token.text, alias);
+			hostTokenIndexes.add(hostIndex);
+		}
 	}
 
-	return aliases;
+	return { aliases, hostTokenIndexes };
 }
 
 /**
@@ -717,7 +790,12 @@ function aliasCall(tokens: TokenList, index: number, aliases: ReadonlyMap<string
 	const alias = aliases.get(token.text);
 	if (alias === undefined || index <= alias.sourceIndex) return undefined;
 
-	if (alias.method !== undefined) return finishHostCall(tokens, index + 1, alias.namespace, alias.method);
+	if (alias.method !== undefined) {
+		const invocation = readHostSegment(tokens, index + 1);
+		const cursor = invocation !== undefined && isFunctionInvocationSegment(invocation.name) ? invocation.next : index + 1;
+
+		return finishHostCall(tokens, cursor, alias.namespace, alias.method);
+	}
 
 	const first = readHostSegment(tokens, index + 1);
 	if (first === undefined) return undefined;
@@ -727,13 +805,135 @@ function aliasCall(tokens: TokenList, index: number, aliases: ReadonlyMap<string
 	let cursor = first.next;
 	// `rooms.<method>(` through a `realtime` alias is the three-segment namespace again.
 	const second = readHostSegment(tokens, cursor);
+	let methodFromSecondSegment = false;
 	if (second !== undefined) {
+		if (isFunctionInvocationSegment(second.name) && !Object.hasOwn(HOST_CAPABILITIES, `${alias.namespace}.${first.name}`)) {
+			cursor = second.next;
+		} else {
+			namespace = `${alias.namespace}.${first.name}`;
+			method = second.name;
+			cursor = second.next;
+			methodFromSecondSegment = true;
+		}
+	}
+	if (methodFromSecondSegment) {
+		const extra = readHostSegment(tokens, cursor);
+		if (extra !== undefined && isFunctionInvocationSegment(extra.name)) cursor = extra.next;
+	}
+
+	return finishHostCall(tokens, cursor, namespace, method);
+}
+
+/**
+ * A host method handed over as a value (`items.map(host.http.fetch)`): the
+ * receiver invokes it, so the capability is required exactly as for a direct
+ * call. Deliberately narrow -- the reference must sit in an argument, element,
+ * assignment, return or ternary position (delimited by `, ) ] } ; : ?`) and
+ * must not be the right-hand side of a tracked alias assignment (those are
+ * checked at their call sites) or a `typeof` type reference. A namespace
+ * object alone (`host.realtime.rooms`) names no single method and is skipped.
+ */
+function hostValueCall(tokens: TokenList, index: number, aliasHostTokenIndexes: ReadonlySet<number>): HostCall | undefined {
+	if (!isName(tokens[index], "host") || aliasHostTokenIndexes.has(index) || !isValueContext(tokens, index)) return undefined;
+
+	const first = readHostSegment(tokens, index + 1);
+	const second = first === undefined ? undefined : readHostSegment(tokens, first.next);
+	if (first === undefined || second === undefined) return undefined;
+
+	let namespace = first.name;
+	let method = second.name;
+	let cursor = second.next;
+	if (Object.hasOwn(HOST_CAPABILITIES, `${first.name}.${second.name}`)) {
+		const third = readHostSegment(tokens, cursor);
+		if (third === undefined) return undefined;
+		namespace = `${first.name}.${second.name}`;
+		method = third.name;
+		cursor = third.next;
+	}
+	cursor = skipTypeArguments(tokens, cursor);
+	if (readHostSegment(tokens, cursor) !== undefined) return undefined;
+	cursor = skipValueSuffix(tokens, cursor);
+	if (!isValueTerminator(tokens[cursor])) return undefined;
+
+	return { namespace, method, operationId: undefined, routeAccess: undefined };
+}
+
+/** The alias form of {@link hostValueCall}: `items.map(f)` / `items.map(h.fetch)`. */
+function aliasValueCall(tokens: TokenList, index: number, aliases: ReadonlyMap<string, HostAlias>): HostCall | undefined {
+	const token = tokens[index];
+	if (token?.kind !== "name" || isPunctuation(tokens[index - 1], ".") || isPunctuation(tokens[index - 1], "?")) return undefined;
+	const alias = aliases.get(token.text);
+	if (alias === undefined || index <= alias.sourceIndex || !isValueContext(tokens, index)) return undefined;
+
+	if (alias.method !== undefined) {
+		if (readHostSegment(tokens, index + 1) !== undefined) return undefined;
+		if (!isValueTerminator(tokens[skipValueSuffix(tokens, index + 1)])) return undefined;
+
+		return { namespace: alias.namespace, method: alias.method, operationId: undefined, routeAccess: undefined };
+	}
+
+	const first = readHostSegment(tokens, index + 1);
+	if (first === undefined) return undefined;
+
+	let namespace = alias.namespace;
+	let method = first.name;
+	let cursor = first.next;
+	if (Object.hasOwn(HOST_CAPABILITIES, `${alias.namespace}.${first.name}`)) {
+		const second = readHostSegment(tokens, cursor);
+		if (second === undefined) return undefined;
 		namespace = `${alias.namespace}.${first.name}`;
 		method = second.name;
 		cursor = second.next;
 	}
+	cursor = skipTypeArguments(tokens, cursor);
+	if (readHostSegment(tokens, cursor) !== undefined) return undefined;
+	cursor = skipValueSuffix(tokens, cursor);
+	if (!isValueTerminator(tokens[cursor])) return undefined;
 
-	return finishHostCall(tokens, cursor, namespace, method);
+	return { namespace, method, operationId: undefined, routeAccess: undefined };
+}
+
+/** Skips trailing `!` assertions and `as`/`satisfies` type suffixes after a value reference (`host.http.fetch as F`, `f!`). */
+function skipValueSuffix(tokens: TokenList, cursor: number): number {
+	let index = cursor;
+	while (isPunctuation(tokens[index], "!") || isName(tokens[index], "as") || isName(tokens[index], "satisfies")) {
+		if (isPunctuation(tokens[index], "!")) index += 1;
+		else index = skipTypeTokens(tokens, index + 1);
+	}
+
+	return index;
+}
+
+/** True when the token before `index` puts the reference in a value (not type or declaration) position. */
+function isValueContext(tokens: TokenList, index: number): boolean {
+	const previous = tokens[index - 1];
+	if (previous === undefined) return false;
+	if (isName(previous, "return") || isName(previous, "yield")) return true;
+	if (
+		isPunctuation(previous, "(") ||
+		isPunctuation(previous, ",") ||
+		isPunctuation(previous, "[") ||
+		isPunctuation(previous, "{") ||
+		isPunctuation(previous, ":")
+	)
+		return true;
+	if (isPunctuation(previous, "=") || isPunctuation(previous, "?") || isPunctuation(previous, "${")) return true;
+
+	// An arrow body: `() => host.http.fetch`.
+	return isPunctuation(previous, ">") && isPunctuation(tokens[index - 2], "=");
+}
+
+/** True when the token at `cursor` ends a value reference (argument/element/statement delimiter). */
+function isValueTerminator(token: Token | undefined): boolean {
+	return (
+		isPunctuation(token, ",") ||
+		isPunctuation(token, ")") ||
+		isPunctuation(token, "]") ||
+		isPunctuation(token, "}") ||
+		isPunctuation(token, ";") ||
+		isPunctuation(token, ":") ||
+		isPunctuation(token, "?")
+	);
 }
 
 /**
@@ -745,6 +945,13 @@ function readHostSegment(tokens: TokenList, cursor: number): { readonly name: st
 	let index = cursor;
 	while (isPunctuation(tokens[index], "?") || isPunctuation(tokens[index], "!")) index += 1;
 	if (isPunctuation(tokens[index], ".")) {
+		// The optional bracket form `?.["name"]` reaches the segment through the dot.
+		if (isPunctuation(tokens[index + 1], "[")) {
+			const bracketName = tokens[index + 2];
+			if (bracketName?.kind !== "string" || !isPunctuation(tokens[index + 3], "]")) return undefined;
+
+			return { name: bracketName.value, next: index + 4 };
+		}
 		const name = tokens[index + 1];
 		if (name?.kind !== "name") return undefined;
 

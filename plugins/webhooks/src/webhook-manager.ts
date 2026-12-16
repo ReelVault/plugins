@@ -3,8 +3,17 @@ import type { WebhooksConfig } from "../config";
 import manifest from "../plugin.json" with { type: "json" };
 import type { WebhookDeliveryLog, WebhookEventName, WebhooksStatusResponse, WebhookTarget, WebhookTestResult } from "../types";
 
-const LOG_KEY = "delivery_log";
+/** Legacy single-key log (`webhook-manager` before per-entry keys); migrated once into {@link LOG_INDEX_KEY} + per-entry keys. */
+const LEGACY_LOG_KEY = "delivery_log";
+const LOG_INDEX_KEY = "delivery_log_index";
+const LOG_ENTRY_PREFIX = "delivery_log.entry.";
 const MAX_LOG_ENTRIES = 100;
+/** Stored log fields are display excerpts only; the webhook payload itself keeps the full text. */
+const MAX_LOG_TITLE_LENGTH = 200;
+const MAX_LOG_DETAILS_LENGTH = 200;
+const MAX_LOG_ERROR_LENGTH = 256;
+const MAX_LOG_TIMESTAMP_LENGTH = 64;
+const LOG_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
 
 interface DeliveryResult {
 	success: boolean;
@@ -32,6 +41,7 @@ export class WebhookManager {
 	private readonly host: PluginHost;
 	private readonly config: WebhooksConfig;
 	private readonly cancellation = new AbortController();
+	private migration: Promise<void> | undefined;
 
 	constructor(host: PluginHost, config: WebhooksConfig) {
 		this.host = host;
@@ -98,7 +108,25 @@ export class WebhookManager {
 	}
 
 	async clearHistory(): Promise<{ success: boolean; message: string }> {
-		await this.host.storage.set(LOG_KEY, []);
+		// Let an in-flight legacy migration settle first so it cannot resurrect cleared entries:
+		// the reset happens only after the shared run settles, so no concurrent caller can
+		// start a second migration while this clear is still awaiting the first.
+		const pendingMigration = this.migration;
+		if (pendingMigration !== undefined) {
+			try {
+				await pendingMigration;
+			} catch {
+				// A failed migration is retried by the next caller; clearing deletes the legacy key either way.
+			}
+			if (this.migration === pendingMigration) this.migration = undefined;
+		}
+
+		const entryKeys = (await this.host.storage.list(LOG_ENTRY_PREFIX)).filter((key) => key.startsWith(LOG_ENTRY_PREFIX));
+		await Promise.all([
+			...entryKeys.map((key) => this.host.storage.delete(key)),
+			this.host.storage.delete(LOG_INDEX_KEY),
+			this.host.storage.delete(LEGACY_LOG_KEY),
+		]);
 		return { success: true, message: "Delivery history cleared." };
 	}
 
@@ -230,18 +258,117 @@ export class WebhookManager {
 		return { success: false, statusCode: status, error: `HTTP ${status}${excerpt ? `: ${excerpt}` : ""}` };
 	}
 
+	/**
+	 * Best-effort read: a failed migration (or a transient index read failure) falls
+	 * back to the still-present legacy array, and then to an empty log, instead of
+	 * failing `/history` / `/status` while storage is unavailable.
+	 */
 	private async getLog(): Promise<WebhookDeliveryLog[]> {
-		const raw = await this.host.storage.get(LOG_KEY);
-		if (!Array.isArray(raw)) return [];
-		return raw.filter((entry) => isDeliveryLog(entry));
+		try {
+			await this.ensureMigrated();
+			const ids = logIndexIds(await this.host.storage.get(LOG_INDEX_KEY)).slice(0, MAX_LOG_ENTRIES);
+			const entries = await Promise.all(
+				ids.map(async (id) => {
+					const raw: unknown = await this.host.storage.get(logEntryKey(id));
+					return isDeliveryLog(raw) ? raw : undefined;
+				}),
+			);
+			return entries.filter((entry): entry is WebhookDeliveryLog => entry !== undefined);
+		} catch (error) {
+			this.host.logger.warn("Failed to read the migrated webhook delivery log — falling back to the legacy log", {
+				error: error instanceof Error ? error.message : String(error),
+			});
+			return this.readLegacyLog();
+		}
 	}
 
+	/** The pre-migration array, bounded the same way as stored entries; empty when unavailable. */
+	private async readLegacyLog(): Promise<WebhookDeliveryLog[]> {
+		try {
+			const legacy: unknown = await this.host.storage.get(LEGACY_LOG_KEY);
+			if (!Array.isArray(legacy)) return [];
+			return legacy
+				.filter((entry) => isDeliveryLog(entry))
+				.map((entry) => boundedLogEntry(entry))
+				.slice(0, MAX_LOG_ENTRIES);
+		} catch {
+			// Storage is unavailable; the caller already warned about the primary read failure.
+			return [];
+		}
+	}
+
+	/**
+	 * Best-effort: the webhook was already sent, so a log failure must never
+	 * fail the delivery (which would make `/test` report 500 after success).
+	 * Each entry lives under its own key, so no single stored value can grow
+	 * past the host's per-value limit (the old single-key array could).
+	 */
 	private async appendLog(entry: WebhookDeliveryLog): Promise<void> {
-		// Atomic read-modify-write: the host serializes concurrent appends per key.
-		await this.host.storage.update(LOG_KEY, (raw) => {
-			const log = Array.isArray(raw) ? raw.filter((item) => isDeliveryLog(item)) : [];
-			return [entry, ...log].slice(0, MAX_LOG_ENTRIES);
+		const bounded = boundedLogEntry(entry);
+		try {
+			await this.ensureMigrated();
+			await this.host.storage.set(logEntryKey(bounded.id), bounded);
+
+			// Atomic read-modify-write of the index: the host serializes concurrent appends per key.
+			let evicted: string[] = [];
+			await this.host.storage.update(LOG_INDEX_KEY, (raw) => {
+				const combined = [bounded.id, ...logIndexIds(raw).filter((id) => id !== bounded.id)];
+				evicted = combined.slice(MAX_LOG_ENTRIES);
+				return combined.slice(0, MAX_LOG_ENTRIES);
+			});
+			// Evicted keys are cleanup only: an orphan stays invisible (not indexed) and clearHistory removes it.
+			await Promise.allSettled(evicted.map((id) => this.host.storage.delete(logEntryKey(id))));
+		} catch (error) {
+			this.host.logger.warn("Failed to store webhook delivery log entry — continuing without it", {
+				target: bounded.target,
+				event: bounded.event,
+				error: error instanceof Error ? error.message : String(error),
+			});
+		}
+	}
+
+	/** Every caller shares one run, so no write can interleave with the legacy move. */
+	private ensureMigrated(): Promise<void> {
+		this.migration ??= this.runMigration();
+
+		return this.migration;
+	}
+
+	/** A failed run clears the shared promise so the next caller retries the (idempotent) migration. */
+	private async runMigration(): Promise<void> {
+		try {
+			await this.migrateLegacyLog();
+		} catch (error) {
+			this.migration = undefined;
+			throw error;
+		}
+	}
+
+	/** Each step can run again, so an interrupted move is safe; a failed run is retried by the next caller. */
+	private async migrateLegacyLog(): Promise<void> {
+		const legacy: unknown = await this.host.storage.get(LEGACY_LOG_KEY);
+		if (legacy === undefined) return;
+		if (!Array.isArray(legacy)) {
+			this.host.logger.warn("Keeping invalid legacy webhook delivery log storage", { key: LEGACY_LOG_KEY });
+			return;
+		}
+
+		const retained: WebhookDeliveryLog[] = [];
+		const seen = new Set<string>();
+		for (const item of legacy) {
+			if (!isDeliveryLog(item) || seen.has(item.id) || !isStorableLogId(item.id)) continue;
+			seen.add(item.id);
+			retained.push(boundedLogEntry(item));
+			if (retained.length >= MAX_LOG_ENTRIES) break;
+		}
+
+		for (const entry of retained) await this.host.storage.set(logEntryKey(entry.id), entry);
+		const legacyIds = retained.map((entry) => entry.id);
+		await this.host.storage.update(LOG_INDEX_KEY, (current) => {
+			const existing = logIndexIds(current);
+			return [...existing, ...legacyIds.filter((id) => !existing.includes(id))].slice(0, MAX_LOG_ENTRIES);
 		});
+		await this.host.storage.delete(LEGACY_LOG_KEY);
 	}
 }
 
@@ -251,4 +378,54 @@ function isDeliveryLog(value: unknown): value is WebhookDeliveryLog {
 	if (!("timestamp" in value) || typeof value.timestamp !== "string") return false;
 	if (!("title" in value) || typeof value.title !== "string") return false;
 	return true;
+}
+
+function logEntryKey(id: string): string {
+	return `${LOG_ENTRY_PREFIX}${id}`;
+}
+
+function isStorableLogId(id: string): boolean {
+	return LOG_ID_PATTERN.test(id) && logEntryKey(id).length <= 128;
+}
+
+/** The stored index: newest-first ids that can be entry keys, in stored order. */
+function logIndexIds(value: unknown): string[] {
+	if (!Array.isArray(value)) return [];
+	return value.filter((item): item is string => typeof item === "string" && isStorableLogId(item));
+}
+
+function truncateLogText(value: string, maxLength: number): string {
+	return value.length <= maxLength ? value : `${value.slice(0, maxLength - 1)}…`;
+}
+
+/**
+ * Bounds every stored field so one entry value stays far below the host's per-value
+ * limit; unknown legacy fields are dropped. Corrupt legacy enum values (which the
+ * migration guard does not validate) normalize to a valid member so the stored
+ * entry keeps its typed shape instead of failing every future write.
+ */
+function boundedLogEntry(entry: WebhookDeliveryLog): WebhookDeliveryLog {
+	return {
+		id: entry.id,
+		timestamp: truncateLogText(entry.timestamp, MAX_LOG_TIMESTAMP_LENGTH),
+		target: boundedTarget(entry.target),
+		event: boundedEvent(entry.event),
+		success: boundedSuccess(entry.success),
+		title: truncateLogText(entry.title, MAX_LOG_TITLE_LENGTH),
+		...(typeof entry.statusCode === "number" && Number.isFinite(entry.statusCode) ? { statusCode: entry.statusCode } : {}),
+		...(typeof entry.error === "string" ? { error: truncateLogText(entry.error, MAX_LOG_ERROR_LENGTH) } : {}),
+		...(typeof entry.details === "string" ? { details: truncateLogText(entry.details, MAX_LOG_DETAILS_LENGTH) } : {}),
+	};
+}
+
+function boundedSuccess(value: unknown): boolean {
+	return value === true;
+}
+
+function boundedTarget(value: string): WebhookTarget {
+	return value === "discord" || value === "telegram" || value === "generic" ? value : "generic";
+}
+
+function boundedEvent(value: string): WebhookEventName {
+	return value === "media.ready" || value === "playback.started" || value === "playback.stopped" || value === "test" ? value : "test";
 }

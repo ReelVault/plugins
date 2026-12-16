@@ -565,6 +565,101 @@ describe("check-plugin", () => {
 		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
 	});
 
+	test("rejects optional-call, global-object and bracket forms of forbidden APIs", async () => {
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		const fetchForbidden = "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)";
+		const cases: Array<[string, string]> = [
+			['await fetch?.("https://example.com");\n', fetchForbidden],
+			['await globalThis.fetch("https://example.com");\n', fetchForbidden],
+			['await window.fetch("https://example.com");\n', fetchForbidden],
+			['await globalThis["fetch"]("https://example.com");\n', fetchForbidden],
+			["await window['eval'](\"1\");\n", "eval( is not allowed; use declarative schema nodes"],
+			['const fn = new globalThis.Function("return 1");\n', "new Function( is not allowed; use declarative schema nodes"],
+			['const env = process["env"];\n', "process.env is not allowed; use host.config"],
+			["const env = globalThis.process.env;\n", "process.env is not allowed; use host.config"],
+			[
+				'const child = Bun["spawn"](["echo"]);\n',
+				"Bun.spawn is not allowed; use host.ffmpeg (declare ffmpegRun) or host.http.fetch (declare httpFetch)",
+			],
+			['const socket = Bun["connect"]({});\n', "Bun.connect is not allowed; use host.http.fetch (declare httpFetch)"],
+		];
+		for (const [source, message] of cases) {
+			write("index.ts", source);
+
+			const rejected = await runCheckPlugin({ dir });
+			expect(summary(rejected), source).toEqual([["FORBIDDEN_API", message], [...TESTS_MISSING]]);
+		}
+
+		// Lookalikes that are not the forbidden globals stay clean.
+		setup();
+		for (const source of [
+			'await host.http.fetch("https://example.com");\n',
+			'await client.fetch("https://example.com");\n',
+			"const value = globalThis.fetchUrl;\n",
+			"const env = config.process.env;\n",
+			"const state = { fetch: 1 };\n",
+		]) {
+			write("index.ts", source);
+			expect(summary(await runCheckPlugin({ dir })), source).toEqual([[...TESTS_MISSING]]);
+		}
+	});
+
+	test("checks host methods passed as values against the declared capability", async () => {
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		for (const source of [
+			"await items.map(host.http.fetch);\n",
+			'await items.map(host.http["fetch"]);\n',
+			"const f = host.http.fetch;\nawait items.map(f);\n",
+			"const h = host.http;\nawait items.map(h.fetch);\n",
+			"await items.map(host.http.fetch.bind(null));\n",
+			"await items.map(host.http.fetch as PluginFetch);\n",
+			"await items.map(host.http.fetch!);\n",
+			"const f = host.http.fetch;\nawait items.map(f as PluginFetch);\n",
+		]) {
+			write("index.ts", source);
+
+			const rejected = await runCheckPlugin({ dir });
+			expect(summary(rejected), source).toEqual([
+				["HOST_CAPABILITY_UNDECLARED", "host.http.fetch requires capability 'httpFetch' which is not declared in plugin.json"],
+				[...TESTS_MISSING],
+			]);
+		}
+
+		write("plugin.json", manifest({ capabilities: ["httpFetch"] }));
+		for (const source of ["await items.map(host.http.fetch);\n", "await items.map(host.http.fetch as PluginFetch);\n"]) {
+			write("index.ts", source);
+			expect(summary(await runCheckPlugin({ dir })), source).toEqual([[...TESTS_MISSING]]);
+		}
+
+		// A type-only reference does not use the method at runtime.
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("index.ts", "type Fetch = typeof host.http.fetch;\n");
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
+	test("checks host calls through satisfies alias forms", async () => {
+		write("plugin.json", manifest({ capabilities: ["storage"] }));
+		write("package.json", JSON.stringify({ version: "1.0.0" }));
+		for (const source of [
+			'const h = host.http satisfies PluginHttp;\nawait h.fetch("https://example.com");\n',
+			'const f = host.http.fetch satisfies PluginFetch;\nawait f("https://example.com");\n',
+		]) {
+			write("index.ts", source);
+
+			const rejected = await runCheckPlugin({ dir });
+			expect(summary(rejected), source).toEqual([
+				["HOST_CAPABILITY_UNDECLARED", "host.http.fetch requires capability 'httpFetch' which is not declared in plugin.json"],
+				[...TESTS_MISSING],
+			]);
+		}
+
+		write("plugin.json", manifest({ capabilities: ["httpFetch"] }));
+		write("index.ts", 'const h = host.http satisfies PluginHttp;\nawait h.fetch("https://example.com");\n');
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+	});
+
 	test("maps operation hooks to the searchHooks capability", async () => {
 		write("plugin.json", manifest({ capabilities: ["storage"] }));
 		write("package.json", JSON.stringify({ version: "1.0.0" }));

@@ -68,6 +68,31 @@ describe("webhooks admin test route", () => {
 		expect(response.body).toEqual(expect.objectContaining({ code: "notifications.webhook_delivery_failed" }));
 	});
 
+	test("answers ok when the delivery succeeds but storing its log entry fails", async () => {
+		const config: WebhooksConfig = {
+			...BASE_CONFIG,
+			genericWebhookUrl: "https://example.test/hook",
+			genericEnabled: true,
+		};
+		const { host, callTest } = await setup(config);
+		const accepting: PluginFetch = () => Promise.resolve(new Response("ok", { status: 204 }));
+		Object.assign(host.http, { fetch: accepting });
+		Object.assign(host.storage, {
+			set: () => Promise.reject(new Error("storage unavailable")),
+			update: () => Promise.reject(new Error("storage unavailable")),
+		});
+
+		const response = await callTest();
+
+		expect(response.status).toBe(200);
+		expect(response.body).toEqual(
+			expect.objectContaining({
+				success: true,
+				message: "Delivered to 1/1 targets.",
+			}),
+		);
+	});
+
 	test("answers ok when at least one target accepts the notification", async () => {
 		const config: WebhooksConfig = {
 			...BASE_CONFIG,
