@@ -1,0 +1,111 @@
+name: Plugins E2E (nightly)
+
+# The full 19-suite E2E harness (scripts/e2e): real server, real plugin zips,
+# built website, Chrome UI suite, live TMDB/OMDb/webhook endpoints. It is slow
+# and network-dependent, so it runs on a schedule (and by hand) only - never
+# on pull requests, pushes or the merge queue.
+#
+# Provider keys use the harness's existing env contract, no new secret names:
+#   E2E_TMDB_KEY  required for a green run (00-bootstrap fails without it)
+#   E2E_OMDB_KEY  optional (the OMDb cases SKIP when it is missing)
+# ffmpeg and Chrome are installed below only when the runner lacks them.
+
+on:
+  schedule:
+    - cron: "43 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugins-e2e-nightly
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    name: Plugins E2E harness
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      # The harness expects the workspace layout: plugins/ next to reelvault/
+      # and website/ (see scripts/e2e/lib/state.ts WORKSPACE_ROOT).
+      - name: Check out plugins
+        uses: actions/checkout@v7
+        with:
+          path: workspace/plugins
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Check out server
+        uses: actions/checkout@v7
+        with:
+          repository: ReelVault/reelvault
+          path: workspace/reelvault
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Check out website
+        uses: actions/checkout@v7
+        with:
+          repository: ReelVault/website
+          path: workspace/website
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: workspace/plugins/package.json
+
+      - name: Cache node_modules
+        uses: actions/cache@v6
+        with:
+          path: |
+            workspace/plugins/node_modules
+            workspace/plugins/plugins/*/node_modules
+            workspace/plugins/plugins/*/ui/node_modules
+            workspace/reelvault/node_modules
+            workspace/website/node_modules
+          key: ${{ runner.os }}-${{ runner.arch }}-node_modules-${{ hashFiles('workspace/plugins/bun.lock', 'workspace/plugins/plugins/*/bun.lock', 'workspace/plugins/plugins/*/ui/bun.lock', 'workspace/reelvault/bun.lock', 'workspace/website/bun.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-node_modules-
+
+      - name: Install server dependencies
+        working-directory: workspace/reelvault
+        run: bun install --frozen-lockfile
+
+      - name: Install website dependencies
+        working-directory: workspace/website
+        run: bun install --frozen-lockfile
+
+      - name: Install plugin and UI dependencies
+        working-directory: workspace/plugins
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile
+          for dir in plugins/* plugins/*/ui; do
+            [ -f "$dir/package.json" ] || continue
+            (cd "$dir" && bun install)
+          done
+
+      - name: Install ffmpeg for the generated test media
+        run: |
+          if command -v ffmpeg >/dev/null; then exit 0; fi
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+
+      # 50-ui launches the system Chrome from /usr/sbin/google-chrome-stable;
+      # the runner image ships Chrome elsewhere.
+      - name: Provide Chrome at the harness path
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome-stable || command -v google-chrome)"
+          sudo mkdir -p /usr/sbin
+          sudo ln -sf "$chrome" /usr/sbin/google-chrome-stable
+
+      - name: Run the E2E harness
+        working-directory: workspace/plugins
+        env:
+          E2E_TMDB_KEY: ${{ secrets.E2E_TMDB_KEY }}
+          E2E_OMDB_KEY: ${{ secrets.E2E_OMDB_KEY }}
+        run: bash scripts/e2e/run-all.sh

@@ -1,15 +1,70 @@
 #!/usr/bin/env bash
+# Runs the E2E suites. The default is hermetic: a fresh temp root per run,
+# removed at exit. Pass --keep to reuse /tmp/rv-plugins-e2e (or $E2E_ROOT) and
+# keep its data for debugging. See README.md.
 set -uo pipefail
 
 cd "$(dirname "$0")/../.."
 
-E2E_ROOT="/tmp/rv-plugins-e2e"
-REPORTS="$E2E_ROOT/reports"
+DEFAULT_ROOT="/tmp/rv-plugins-e2e"
+REQUESTED_ROOT="${E2E_ROOT:-}"
+FRESH=1
 SKIP_BUILD=0
-[[ "${1:-}" == "--skip-build" ]] && SKIP_BUILD=1
 
-mkdir -p "$REPORTS" "$E2E_ROOT"
+usage() {
+	cat <<'EOF'
+usage: run-all.sh [--fresh|--keep] [--skip-build]
+
+  --fresh       (default) run in a new temp dir and delete it afterwards
+  --keep        reuse /tmp/rv-plugins-e2e (or $E2E_ROOT) and keep its data
+  --skip-build  reuse the existing ../website/dist instead of rebuilding it
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+		--fresh) FRESH=1 ;;
+		--keep) FRESH=0 ;;
+		--skip-build) SKIP_BUILD=1 ;;
+		-h | --help)
+			usage
+			exit 0
+			;;
+		*)
+			echo "unknown option: $1" >&2
+			usage >&2
+			exit 2
+			;;
+	esac
+	shift
+done
+
+SUP_PID=""
+cleanup() {
+	[[ -n "$SUP_PID" ]] && kill "$SUP_PID" 2>/dev/null
+	[[ "$FRESH" -eq 1 ]] && rm -rf "$E2E_ROOT"
+	return 0
+}
+trap cleanup EXIT
+
+if [[ "$FRESH" -eq 1 ]]; then
+	E2E_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/rv-plugins-e2e.XXXXXX")"
+	# keys.json is an input, not run state: carry it over so env-less key setup keeps working.
+	[[ -f "$DEFAULT_ROOT/keys.json" ]] && cp "$DEFAULT_ROOT/keys.json" "$E2E_ROOT/keys.json"
+else
+	E2E_ROOT="${REQUESTED_ROOT:-$DEFAULT_ROOT}"
+fi
+export E2E_ROOT
+REPORTS="$E2E_ROOT/reports"
+
+mkdir -p "$E2E_ROOT" "$REPORTS"
 : > "$REPORTS/summary.jsonl"
+
+if [[ "$FRESH" -eq 1 ]]; then
+	echo "E2E root: $E2E_ROOT (fresh, removed at exit)"
+else
+	echo "E2E root: $E2E_ROOT (kept)"
+fi
 
 echo "=== [1/4] Building plugin catalog ==="
 bun run build-catalog || exit 1
@@ -23,12 +78,14 @@ fi
 
 echo "=== [3/4] Starting supervisor (server :4660) ==="
 if curl -sf http://localhost:4660/v1/health >/dev/null 2>&1; then
+	if [[ "$FRESH" -eq 1 ]]; then
+		echo "port 4660 already serves a server (another run?); stop it or use --keep to reuse it" >&2
+		exit 1
+	fi
 	echo "server already healthy — assuming supervisor is running"
-	SUP_PID=""
 else
 	bun run scripts/e2e/supervisor.ts &
 	SUP_PID=$!
-	trap '[[ -n "$SUP_PID" ]] && kill "$SUP_PID" 2>/dev/null' EXIT
 	for _ in $(seq 1 60); do
 		curl -sf http://localhost:4660/v1/health >/dev/null 2>&1 && break
 		sleep 1
@@ -78,9 +135,9 @@ while IFS=$'\t' read -r name passed failed skipped; do
 	TOTAL_PASS=$((TOTAL_PASS + passed))
 	TOTAL_FAIL=$((TOTAL_FAIL + failed))
 	TOTAL_SKIP=$((TOTAL_SKIP + skipped))
-done < <(bun -e '
+done < <(SUMMARY_PATH="$REPORTS/summary.jsonl" bun -e '
 const { readFileSync } = require("node:fs");
-const lines = readFileSync("/tmp/rv-plugins-e2e/reports/summary.jsonl", "utf8").trim().split("\n");
+const lines = readFileSync(process.env.SUMMARY_PATH, "utf8").trim().split("\n").filter(Boolean);
 const bySuite = new Map();
 for (const line of lines) {
 	const entry = JSON.parse(line);

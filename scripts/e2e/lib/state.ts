@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-export const E2E_ROOT = "/tmp/rv-plugins-e2e";
+/** E2E root: `run-all.sh` points this at a fresh temp dir per run (or the fixed dir with `--keep`). */
+export const E2E_ROOT = process.env.E2E_ROOT ?? "/tmp/rv-plugins-e2e";
 export const DATA_DIR = join(E2E_ROOT, "data");
 export const MEDIA_DIR = join(E2E_ROOT, "media");
 export const STAGING_DIR = join(MEDIA_DIR, "_staging");

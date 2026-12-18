@@ -4,11 +4,11 @@ import { strToU8, zipSync } from "fflate";
 import { Api } from "./lib/client";
 import { resolvePluginZip } from "./lib/plugin-zips";
 import { ensure, Suite } from "./lib/report";
-import { readState } from "./lib/state";
+import { E2E_ROOT, readState } from "./lib/state";
 
 const suite = new Suite("20-install-abuse");
 
-const TMP = "/tmp/rv-plugins-e2e/abuse";
+const TMP = join(E2E_ROOT, "abuse");
 
 function validManifest(): Record<string, unknown> {
 	return {
