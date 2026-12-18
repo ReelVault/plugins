@@ -3,6 +3,7 @@
 ### Fixes
 
 - **Legacy requests match in large libraries** — the periodic sync now scans beyond the first bounded page of media files, so an id-less request whose title matches a file later in the library is fulfilled instead of being missed on big libraries.
+- **Deleting a request requires ownership** — removing another user's request when the caller has no stored profile identity now returns a permission error instead of deleting it; administrators can still remove any request.
 
 # v1.0.6
 

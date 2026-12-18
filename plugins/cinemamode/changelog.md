@@ -3,6 +3,7 @@
 ### Fixes
 
 - **No duplicate pre-roll trailers** — when provider-only titles are allowed, a trailer of a title in the library is no longer listed twice and keeps its library link.
+- **Oversized media ids are refused** — pre-roll and preview requests only accept media file ids up to 119 characters, the limit of the plugin's cache keys, so longer ids return a validation error instead of failing in the cache.
 
 # v1.0.3
 

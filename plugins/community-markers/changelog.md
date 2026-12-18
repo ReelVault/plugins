@@ -11,6 +11,7 @@
 - **Legacy marker migration keeps unreadable data** — legacy segment arrays that cannot be fully migrated because of entry limits or invalid entries stay in storage with a warning instead of being deleted.
 - **Stale file indexes no longer hide new segments** — creating a segment when the file index contains stale keys compacts them so the new segment stays listed.
 - **Malformed media identifiers are rejected cleanly** — segment requests with a malformed media file id return a validation error instead of a storage error.
+- **Bounded segment requests** — segment routes validate their query, path and body fields, so unknown filter values, invalid segment types or statuses, labels over 200 characters and malformed media or segment identifiers are rejected with a validation error.
 
 # v1.0.2
 

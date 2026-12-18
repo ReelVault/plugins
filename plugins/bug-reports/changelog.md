@@ -1,3 +1,9 @@
+# Unreleased
+
+### Fixes
+
+- **Bounded bug report requests** — report routes validate their query, path and body fields, so malformed report ids, unknown status, category or severity filters, missing titles and oversized fields are rejected with a validation error.
+
 # v1.0.4
 
 ### Fixes
