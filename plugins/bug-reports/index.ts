@@ -1,4 +1,4 @@
-import { definePlugin, fail } from "@reelvault/sdk/plugin";
+import { definePlugin, fail, t } from "@reelvault/sdk/plugin";
 import { config } from "./config";
 import {
 	ReportConflictError,
@@ -157,6 +157,78 @@ function parseUpdateBugReportInput(body: unknown): UpdateBugReportInput | null {
 	return update;
 }
 
+const BugReportStatusSchema = t.Union([
+	t.Literal("open"),
+	t.Literal("in_progress"),
+	t.Literal("resolved"),
+	t.Literal("closed"),
+	t.Literal("rejected"),
+]);
+const BugReportCategorySchema = t.Union([
+	t.Literal("playback"),
+	t.Literal("metadata"),
+	t.Literal("subtitles"),
+	t.Literal("ui"),
+	t.Literal("performance"),
+	t.Literal("general"),
+	t.Literal("other"),
+]);
+const BugReportSeveritySchema = t.Union([t.Literal("low"), t.Literal("medium"), t.Literal("high"), t.Literal("critical")]);
+const DeviceInfoBodySchema = t.Object({
+	browser: t.Optional(t.String({ maxLength: MAX_DEVICE_INFO_CHARS })),
+	os: t.Optional(t.String({ maxLength: MAX_DEVICE_INFO_CHARS })),
+	screenResolution: t.Optional(t.String({ maxLength: MAX_DEVICE_INFO_CHARS })),
+	language: t.Optional(t.String({ maxLength: MAX_DEVICE_INFO_CHARS })),
+	userAgent: t.Optional(t.String({ maxLength: MAX_DEVICE_INFO_CHARS })),
+});
+const ListReportsQuerySchema = t.Object({
+	scope: t.Optional(t.Union([t.Literal("me"), t.Literal("all")])),
+	status: t.Optional(
+		t.Union([
+			t.Literal("open"),
+			t.Literal("in_progress"),
+			t.Literal("resolved"),
+			t.Literal("closed"),
+			t.Literal("rejected"),
+			t.Literal("all"),
+		]),
+	),
+	category: t.Optional(
+		t.Union([
+			t.Literal("playback"),
+			t.Literal("metadata"),
+			t.Literal("subtitles"),
+			t.Literal("ui"),
+			t.Literal("performance"),
+			t.Literal("general"),
+			t.Literal("other"),
+			t.Literal("all"),
+		]),
+	),
+	severity: t.Optional(t.Union([t.Literal("low"), t.Literal("medium"), t.Literal("high"), t.Literal("critical"), t.Literal("all")])),
+	search: t.Optional(t.String({ maxLength: MAX_TITLE_CHARS })),
+});
+const ReportIdParamsSchema = t.Object({
+	id: t.String({ maxLength: MAX_ROUTE_ID_CHARS, pattern: ROUTE_ID_PATTERN.source }),
+});
+const CreateReportBodySchema = t.Object({
+	title: t.String({ minLength: 1, maxLength: MAX_TITLE_CHARS }),
+	description: t.Optional(t.String({ maxLength: MAX_TEXT_CHARS })),
+	category: t.Optional(BugReportCategorySchema),
+	severity: t.Optional(BugReportSeveritySchema),
+	pageUrl: t.Optional(t.String({ maxLength: MAX_URL_CHARS })),
+	mediaId: t.Optional(t.String({ maxLength: MAX_MEDIA_ID_CHARS })),
+	mediaTitle: t.Optional(t.String({ maxLength: MAX_TITLE_CHARS })),
+	deviceInfo: t.Optional(DeviceInfoBodySchema),
+	// Logs stay uncapped here: the manager keeps only their newest characters.
+	logs: t.Optional(t.String()),
+});
+const UpdateReportBodySchema = t.Object({
+	status: t.Optional(BugReportStatusSchema),
+	severity: t.Optional(BugReportSeveritySchema),
+	adminNotes: t.Optional(t.String({ maxLength: MAX_TEXT_CHARS })),
+});
+
 export default definePlugin(config, {
 	async setup(host) {
 		const manager = new ReportsManager(host, host.config);
@@ -184,6 +256,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/reports",
 			access: "user",
+			query: ListReportsQuerySchema,
 			handler: async ({ query, user }) => {
 				const status = parseStatusFilter(query.status);
 				const category = parseCategoryFilter(query.category);
@@ -229,6 +302,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/reports/item/:id",
 			access: "user",
+			params: ReportIdParamsSchema,
 			handler: async ({ params, user }) => {
 				const id = params.id;
 				if (!isValidRouteId(id)) {
@@ -258,6 +332,7 @@ export default definePlugin(config, {
 			method: "POST",
 			path: "/reports",
 			access: "user",
+			body: CreateReportBodySchema,
 			handler: async ({ body, user }) => {
 				const parsed = parseCreateBugReportInput(body);
 				if (!parsed.ok) {
@@ -319,6 +394,8 @@ export default definePlugin(config, {
 			method: "PATCH",
 			path: "/reports/:id",
 			access: "admin",
+			params: ReportIdParamsSchema,
+			body: UpdateReportBodySchema,
 			handler: async ({ params, body }) => {
 				const id = params.id;
 				const payload = parseUpdateBugReportInput(body);
@@ -355,6 +432,7 @@ export default definePlugin(config, {
 			method: "DELETE",
 			path: "/reports/:id",
 			access: "user",
+			params: ReportIdParamsSchema,
 			handler: async ({ params, user }) => {
 				const id = params.id;
 				if (!isValidRouteId(id)) {

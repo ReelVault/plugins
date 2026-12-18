@@ -3,6 +3,7 @@ import type { MetadataItem } from "@reelvault/sdk/common";
 import type { PluginFetch, ProviderDiscoveryResult, ProviderSearchResult } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
 import type { CinemamodeConfig } from "../config";
+import plugin from "../index";
 import { PreRollManager } from "./pre-roll.manager";
 
 const MOVIE_VIDEOS_PATH = /\/movie\/(\d+)\/videos/;
@@ -62,6 +63,31 @@ function tmdbFetch(requests: string[]): PluginFetch {
 		);
 	};
 }
+
+describe("cinemamode route schemas", () => {
+	test("both routes require a mediaFileId within the pre-roll cache key limit", async () => {
+		const host = createPluginTestHost({ config: CONFIG });
+		type Host = Parameters<NonNullable<typeof plugin.setup>>[0];
+		await plugin.setup(host as unknown as Host);
+		const user = { id: "alice", role: "user" };
+		const admin = { id: "admin", role: "admin" };
+
+		const invalidQueries: Array<Record<string, string>> = [{}, { mediaFileId: "x".repeat(120) }];
+		for (const [path, caller] of [
+			["/pre-roll", user],
+			["/preview", admin],
+		] as const) {
+			for (const query of invalidQueries) {
+				await expect(host.callRoute("GET", path, { user: caller, query })).rejects.toMatchObject({
+					code: "plugin.route_request_invalid",
+				});
+			}
+		}
+
+		const accepted = await host.callRoute("GET", "/pre-roll", { user, query: { mediaFileId: "x".repeat(119) } });
+		expect(accepted.status).toBe(200);
+	});
+});
 
 describe("cinemamode pre-roll candidate selection", () => {
 	test("keeps each owned candidate once with its library metadata link when provider-only titles are allowed", async () => {

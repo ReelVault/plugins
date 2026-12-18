@@ -1,3 +1,4 @@
+import { TMDBError } from "@lorenzopant/tmdb";
 import type {
 	MetadataProvider,
 	MetadataProviderContext,
@@ -22,6 +23,11 @@ import { searchMovie } from "./routes/search-movie";
 import { searchSeries } from "./routes/search-series";
 import { TMDBApi } from "./tmdb";
 
+/** TMDB answers 404 when the requested entity does not exist; that is a real "no data", not a provider failure. */
+function isNotFoundError(error: unknown): boolean {
+	return error instanceof TMDBError && error.http_status_code === 404;
+}
+
 export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 	let api: TMDBApi | undefined;
 	let logger: MetadataProviderContext["logger"] | undefined;
@@ -44,16 +50,11 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 
 		async search(type: ProviderMediaType, query: string, year?: number, hints?: ProviderRequestHints): Promise<ProviderSearchResult[]> {
 			if (!query.trim()) return [];
-			try {
-				if (type === "tv_show") {
-					return await searchSeries(getApi(), query, year, hints?.language);
-				}
-
-				return await searchMovie(getApi(), query, year, hints?.language);
-			} catch (error) {
-				logger?.error("TMDB search failed", error, { type, query, year });
-				return [];
+			if (type === "tv_show") {
+				return await searchSeries(getApi(), query, year, hints?.language);
 			}
+
+			return await searchMovie(getApi(), query, year, hints?.language);
 		},
 
 		async getDetails(type: ProviderMediaType, externalId: string, hints?: ProviderRequestHints): Promise<ProviderMetadataResult | null> {
@@ -64,8 +65,8 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 
 				return await getDetailsMovie(getApi(), externalId, hints?.language);
 			} catch (error) {
-				logger?.error("TMDB metadata details failed", error, { type, externalId });
-				return null;
+				if (isNotFoundError(error)) return null;
+				throw error;
 			}
 		},
 
@@ -110,8 +111,8 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 					}),
 				];
 			} catch (error) {
-				logger?.error("TMDB artwork lookup failed", error, { type, externalId });
-				return [];
+				if (isNotFoundError(error)) return [];
+				throw error;
 			}
 		},
 
@@ -119,8 +120,9 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 			try {
 				return await getDetailsSeason(getApi(), externalId, seasonNumber, hints?.language);
 			} catch (error) {
-				logger?.warn("TMDB season details failed", { externalId, seasonNumber, error: String(error) });
-				return null;
+				// A missing season is an upstream data gap (404), not a provider failure.
+				if (isNotFoundError(error)) return null;
+				throw error;
 			}
 		},
 
@@ -135,8 +137,8 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 			} catch (error) {
 				// A missing episode is an upstream data gap (404), not a server
 				// failure — the caller falls back to a placeholder episode.
-				logger?.warn("TMDB episode details failed", { externalId, seasonNumber, episodeNumber, error: String(error) });
-				return null;
+				if (isNotFoundError(error)) return null;
+				throw error;
 			}
 		},
 
@@ -144,8 +146,8 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 			try {
 				return await getDetailsPerson(getApi(), externalId, hints?.language);
 			} catch (error) {
-				logger?.error("TMDB person details failed", error, { externalId });
-				return null;
+				if (isNotFoundError(error)) return null;
+				throw error;
 			}
 		},
 
@@ -153,18 +155,13 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 			try {
 				return await discoverTmdb(getApi(), request);
 			} catch (error) {
-				logger?.error("TMDB discovery failed", error, { type: request.type, category: request.category });
-				return { items: [], page: request.page ?? 1, totalPages: 0, totalResults: 0 };
+				if (isNotFoundError(error)) return { items: [], page: request.page ?? 1, totalPages: 0, totalResults: 0 };
+				throw error;
 			}
 		},
 
 		async getGenres(type) {
-			try {
-				return await getTmdbGenres(getApi(), type);
-			} catch (error) {
-				logger?.error("TMDB genres lookup failed", error, { type });
-				return [];
-			}
+			return await getTmdbGenres(getApi(), type);
 		},
 
 		async test(): Promise<boolean> {

@@ -282,6 +282,42 @@ describe("community markers input validation", () => {
 		expect(rejected.status).toBe(400);
 		expect((rejected.body as ErrorBody).code).toBe("segment.invalid");
 	});
+
+	test("route schemas reject malformed ids, labels, times and filters before the handlers run", async () => {
+		const service = await startService();
+
+		const rejected: Array<() => Promise<unknown>> = [
+			() => service.host.callRoute("GET", "/segments", { user: VIEWER, query: { mediaFileId: "bad/id" } }),
+			() => service.host.callRoute("GET", "/segments", { user: VIEWER, query: { mediaFileId: "a".repeat(114) } }),
+			() =>
+				service.host.callRoute("POST", "/segments", {
+					user: AUTHOR,
+					body: submitBody({ label: "a".repeat(201) }),
+				}),
+			() => service.host.callRoute("POST", "/segments", { user: AUTHOR, body: submitBody({ type: "bogus" }) }),
+			() =>
+				service.host.callRoute("POST", "/segments", {
+					user: AUTHOR,
+					body: submitBody({ startSeconds: Number.NaN, endSeconds: 30 }),
+				}),
+			() =>
+				service.host.callRoute("POST", "/segments/vote", {
+					user: VIEWER,
+					query: { id: "bad id", mediaFileId: FILE },
+					body: { value: 1 },
+				}),
+			() => service.host.callRoute("GET", "/admin/segments", { user: ADMIN, query: { limit: "not-a-number" } }),
+		];
+		for (const makeRequest of rejected) {
+			await expect(makeRequest()).rejects.toMatchObject({ code: "plugin.route_request_invalid" });
+		}
+
+		const accepted = await service.host.callRoute("POST", "/segments", {
+			user: AUTHOR,
+			body: submitBody({ label: "a".repeat(200) }),
+		});
+		expect(accepted.status).toBe(201);
+	});
 });
 
 describe("community markers storage caps and layout", () => {

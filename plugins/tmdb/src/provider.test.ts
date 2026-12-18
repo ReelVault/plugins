@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { TMDBError } from "@lorenzopant/tmdb";
 import type { MetadataProviderContext, PluginFetch } from "@reelvault/sdk/plugin";
 import type { TmdbConfig } from "../config";
 import { createTmdbProvider } from "./provider";
@@ -217,7 +218,7 @@ describe("TMDB provider guarded fetch", () => {
 		expect(globalCalls).toEqual([]);
 	});
 
-	test("an upstream error surfaces as an error instead of using the global fetch", async () => {
+	test("an upstream error propagates instead of turning into empty results", async () => {
 		const globalCalls = poisonGlobalFetch();
 		const http: PluginFetch = () =>
 			Promise.resolve(
@@ -229,9 +230,59 @@ describe("TMDB provider guarded fetch", () => {
 			);
 		const provider = await createProvider(http);
 
-		const results = await provider.search("movie", "Fight Club");
+		await expect(provider.search("movie", "Fight Club")).rejects.toBeInstanceOf(TMDBError);
+		expect(globalCalls).toEqual([]);
+	});
 
-		expect(results).toEqual([]);
+	test("every provider lookup propagates non-404 upstream failures", async () => {
+		const globalCalls = poisonGlobalFetch();
+		const http: PluginFetch = () =>
+			Promise.resolve(
+				new Response(JSON.stringify({ status_message: "Invalid API key", status_code: 7 }), {
+					status: 401,
+					statusText: "Unauthorized",
+					headers: { "Content-Type": "application/json" },
+				}),
+			);
+		const provider = await createProvider(http);
+
+		for (const lookup of [
+			() => provider.getDetails("movie", "550"),
+			() => provider.getImages?.("movie", "550"),
+			() => provider.getSeasonDetails("550", 1),
+			() => provider.getEpisodeDetails("550", 1, 1),
+			() => provider.getPersonDetails?.("123"),
+			() => provider.discover?.({ type: "movie", category: "popular" }),
+			() => provider.getGenres?.("movie"),
+		]) {
+			await expect(lookup()).rejects.toBeInstanceOf(TMDBError);
+		}
+		expect(globalCalls).toEqual([]);
+	});
+
+	test("a missing entity (404) stays an empty result while other failures propagate", async () => {
+		const globalCalls = poisonGlobalFetch();
+		const http: PluginFetch = () =>
+			Promise.resolve(
+				new Response(JSON.stringify({ status_message: "The resource you requested could not be found.", status_code: 34 }), {
+					status: 404,
+					statusText: "Not Found",
+					headers: { "Content-Type": "application/json" },
+				}),
+			);
+		const provider = await createProvider(http);
+
+		await expect(provider.getDetails("movie", "999")).resolves.toBeNull();
+		await expect(provider.getImages?.("movie", "999")).resolves.toEqual([]);
+		await expect(provider.getSeasonDetails("999", 1)).resolves.toBeNull();
+		await expect(provider.getEpisodeDetails("999", 1, 1)).resolves.toBeNull();
+		await expect(provider.getPersonDetails?.("999")).resolves.toBeNull();
+		await expect(provider.discover?.({ type: "movie", category: "popular" })).resolves.toEqual({
+			items: [],
+			page: 1,
+			totalPages: 0,
+			totalResults: 0,
+		});
 		expect(globalCalls).toEqual([]);
 	});
 });

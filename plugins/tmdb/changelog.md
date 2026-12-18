@@ -7,7 +7,7 @@
 ### Fixes
 
 - **TMDB connection test** — the provider checks the configured key with a real TMDB request and reports failure instead of always succeeding.
-- **A missing season is a warning** — a failed TMDB season request is logged as a warning with the title and season number instead of an error.
+- **TMDB failures are reported** — a bad key or TMDB outage inside the metadata provider now propagates as an error instead of looking like an empty result, while a missing title, season or episode (404) still returns no data.
 
 # v1.0.3
 

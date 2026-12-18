@@ -1,5 +1,5 @@
 import { PLUGIN_STORAGE_KEY_PATTERN } from "@reelvault/sdk/common";
-import { definePlugin } from "@reelvault/sdk/plugin";
+import { definePlugin, t } from "@reelvault/sdk/plugin";
 import { config } from "./config";
 import { deleteRefusal, isVisibleTo, statusAfterVote, type VoteRules } from "./src/moderation";
 import {
@@ -152,6 +152,40 @@ function toPublicSegment(segment: SegmentSubmission, user: { id: string }) {
 	};
 }
 
+const MAX_SEGMENT_ID_CHARS = 128;
+const SegmentTypeSchema = t.Union([
+	t.Literal("intro"),
+	t.Literal("credits"),
+	t.Literal("recap"),
+	t.Literal("chapter"),
+	t.Literal("highlight"),
+]);
+const SegmentStatusSchema = t.Union([t.Literal("pending"), t.Literal("approved"), t.Literal("rejected"), t.Literal("hidden")]);
+const MediaFileIdSchema = t.String({ maxLength: MAX_MEDIA_FILE_ID_LENGTH, pattern: PLUGIN_STORAGE_KEY_PATTERN.source });
+const SegmentIdSchema = t.String({ maxLength: MAX_SEGMENT_ID_CHARS, pattern: PLUGIN_STORAGE_KEY_PATTERN.source });
+const SegmentLabelSchema = t.String({ maxLength: MAX_LABEL_LENGTH });
+const MediaFileQuerySchema = t.Object({ mediaFileId: MediaFileIdSchema });
+const SegmentQuerySchema = t.Object({ id: SegmentIdSchema, mediaFileId: MediaFileIdSchema });
+const AdminSegmentsQuerySchema = t.Object({
+	limit: t.Optional(t.String({ maxLength: 8, pattern: "^[0-9]+$" })),
+	offset: t.Optional(t.String({ maxLength: 16, pattern: "^[0-9]+$" })),
+});
+const CreateSegmentBodySchema = t.Object({
+	mediaFileId: MediaFileIdSchema,
+	type: SegmentTypeSchema,
+	startSeconds: t.Number(),
+	endSeconds: t.Number(),
+	label: t.Optional(SegmentLabelSchema),
+});
+const VoteSegmentBodySchema = t.Object({ value: t.Union([t.Literal(1), t.Literal(-1), t.Literal(0)]) });
+const UpdateSegmentBodySchema = t.Object({
+	type: t.Optional(SegmentTypeSchema),
+	startSeconds: t.Optional(t.Number()),
+	endSeconds: t.Optional(t.Number()),
+	label: t.Optional(SegmentLabelSchema),
+	status: t.Optional(SegmentStatusSchema),
+});
+
 export default definePlugin(config, {
 	async setup(host) {
 		const { approvalThreshold, rejectionThreshold, autoApprove, downvotesToHide } = host.config;
@@ -196,6 +230,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/segments",
 			access: "user",
+			query: MediaFileQuerySchema,
 			handler: async ({ query, user }) => {
 				const mediaFileId = query.mediaFileId;
 				if (!mediaFileId) {
@@ -220,6 +255,7 @@ export default definePlugin(config, {
 			method: "POST",
 			path: "/segments",
 			access: "user",
+			body: CreateSegmentBodySchema,
 			handler: async ({ body, user }) => {
 				const parsed = parseCreateSegmentRequest(body);
 				if (!parsed.ok) {
@@ -298,6 +334,8 @@ export default definePlugin(config, {
 			method: "POST",
 			path: "/segments/vote",
 			access: "user",
+			query: SegmentQuerySchema,
+			body: VoteSegmentBodySchema,
 			handler: async ({ query, body, user }) => {
 				const segmentId = query.id;
 				const mediaFileId = query.mediaFileId;
@@ -400,6 +438,7 @@ export default definePlugin(config, {
 			method: "DELETE",
 			path: "/segments",
 			access: "user",
+			query: SegmentQuerySchema,
 			handler: async ({ query, user }) => {
 				const segmentId = query.id;
 				const mediaFileId = query.mediaFileId;
@@ -453,6 +492,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/admin/segments",
 			access: "admin",
+			query: AdminSegmentsQuerySchema,
 			handler: async ({ query }) => {
 				const limit = parsePaginationValue(query.limit, DEFAULT_ADMIN_PAGE_SIZE, 1, MAX_ADMIN_PAGE_SIZE);
 				const offset = parsePaginationValue(query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
@@ -475,6 +515,8 @@ export default definePlugin(config, {
 			method: "PATCH",
 			path: "/admin/segments",
 			access: "admin",
+			query: SegmentQuerySchema,
+			body: UpdateSegmentBodySchema,
 			handler: async ({ query, body }) => {
 				const segmentId = query.id;
 				const mediaFileId = query.mediaFileId;
@@ -549,6 +591,7 @@ export default definePlugin(config, {
 			method: "DELETE",
 			path: "/admin/segments",
 			access: "admin",
+			query: SegmentQuerySchema,
 			handler: async ({ query }) => {
 				const segmentId = query.id;
 				const mediaFileId = query.mediaFileId;

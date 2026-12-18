@@ -238,7 +238,7 @@ describe("bug report storage", () => {
 		expect(reopened.resolvedAt).toBeUndefined();
 	});
 
-	test("refuses oversized free-text fields with 400 and names the refused field", async () => {
+	test("route schema rejects malformed and oversized report fields before the handler runs", async () => {
 		const host = createPluginTestHost({
 			capabilities: {
 				declared: ["httpRoute", "storage", "jobs", "notification"],
@@ -249,30 +249,38 @@ describe("bug report storage", () => {
 		await plugin.setup(host as unknown as Host);
 		const user = { id: "alice", role: "user", profileId: "alice-profile" };
 
-		const cases: Array<[unknown, string]> = [
-			["not an object", "The request body must be a JSON object."],
-			[{}, "The 'title' field is required."],
-			[{ title: "   " }, "The 'title' field is required."],
-			[{ title: "x".repeat(501) }, "The 'title' field must be at most 500 characters."],
-			[{ title: "Ok", description: "x".repeat(2_001) }, "The 'description' field must be at most 2000 characters."],
-			[{ title: "Ok", pageUrl: "x".repeat(2_049) }, "The 'pageUrl' field must be at most 2048 characters."],
-			[{ title: "Ok", mediaTitle: "x".repeat(501) }, "The 'mediaTitle' field must be at most 500 characters."],
-			[{ title: "Ok", mediaId: "x".repeat(257) }, "The 'mediaId' field must be at most 256 characters."],
-			[{ title: "Ok", deviceInfo: { browser: "x".repeat(513) } }, "The 'deviceInfo.browser' field must be at most 512 characters."],
-			[{ title: "Ok", deviceInfo: { os: "x".repeat(513) } }, "The 'deviceInfo.os' field must be at most 512 characters."],
-			[
-				{ title: "Ok", deviceInfo: { screenResolution: "x".repeat(513) } },
-				"The 'deviceInfo.screenResolution' field must be at most 512 characters.",
-			],
-			[{ title: "Ok", deviceInfo: { language: "x".repeat(513) } }, "The 'deviceInfo.language' field must be at most 512 characters."],
-			[{ title: "Ok", deviceInfo: { userAgent: "x".repeat(513) } }, "The 'deviceInfo.userAgent' field must be at most 512 characters."],
-			[{ title: "Ok", deviceInfo: { userAgent: "x".repeat(100_000) } }, "The 'deviceInfo.userAgent' field must be at most 512 characters."],
+		const schemaRejected: unknown[] = [
+			"not an object",
+			{},
+			{ title: "x".repeat(501) },
+			{ title: "Ok", description: "x".repeat(2_001) },
+			{ title: "Ok", pageUrl: "x".repeat(2_049) },
+			{ title: "Ok", mediaTitle: "x".repeat(501) },
+			{ title: "Ok", mediaId: "x".repeat(257) },
+			{ title: "Ok", deviceInfo: { browser: "x".repeat(513) } },
+			{ title: "Ok", deviceInfo: { os: "x".repeat(513) } },
+			{ title: "Ok", deviceInfo: { screenResolution: "x".repeat(513) } },
+			{ title: "Ok", deviceInfo: { language: "x".repeat(513) } },
+			{ title: "Ok", deviceInfo: { userAgent: "x".repeat(513) } },
+			{ title: "Ok", deviceInfo: { userAgent: "x".repeat(100_000) } },
 		];
-		for (const [body, message] of cases) {
-			const response = await host.callRoute("POST", "/reports", { user, body });
-			expect(response.status, message).toBe(400);
-			expect(response.body, message).toMatchObject({ code: "bug_reports.invalid_report", error: message });
+		for (const body of schemaRejected) {
+			await expect(host.callRoute("POST", "/reports", { user, body })).rejects.toMatchObject({
+				code: "plugin.route_request_invalid",
+			});
 		}
+
+		// The handler's manual validation stays as the fallback for semantic checks.
+		const blank = await host.callRoute("POST", "/reports", { user, body: { title: "   " } });
+		expect(blank.status).toBe(400);
+		expect(blank.body).toMatchObject({ code: "bug_reports.invalid_report", error: "The 'title' field is required." });
+
+		await expect(host.callRoute("GET", "/reports", { user, query: { status: "bogus" } })).rejects.toMatchObject({
+			code: "plugin.route_request_invalid",
+		});
+		await expect(host.callRoute("GET", "/reports", { user, query: { search: "x".repeat(501) } })).rejects.toMatchObject({
+			code: "plugin.route_request_invalid",
+		});
 
 		const accepted = await host.callRoute("POST", "/reports", {
 			user,
@@ -318,7 +326,7 @@ describe("bug report storage", () => {
 		expect(body.report.logs?.endsWith("END")).toBe(true);
 	});
 
-	test("refuses route ids that cannot be storage keys with 400 instead of a host storage error", async () => {
+	test("route params schema refuses ids that cannot be storage keys before the handler runs", async () => {
 		const host = createPluginTestHost({
 			capabilities: {
 				declared: ["httpRoute", "storage", "jobs", "notification"],
@@ -332,15 +340,15 @@ describe("bug report storage", () => {
 		const longId = "x".repeat(200);
 
 		for (const path of ["/reports/item/bad%2Fid", "/reports/item/bad id", `/reports/item/${longId}`]) {
-			const response = await host.callRoute("GET", path, { user });
-			expect(response.status, path).toBe(400);
+			await expect(host.callRoute("GET", path, { user })).rejects.toMatchObject({ code: "plugin.route_request_invalid" });
 		}
 		for (const path of ["/reports/bad%2Fid", `/reports/${longId}`]) {
-			const patch = await host.callRoute("PATCH", path, { user: admin, body: { status: "closed" } });
-			expect(patch.status, path).toBe(400);
-
-			const deletion = await host.callRoute("DELETE", path, { user });
-			expect(deletion.status, path).toBe(400);
+			await expect(host.callRoute("PATCH", path, { user: admin, body: { status: "closed" } })).rejects.toMatchObject({
+				code: "plugin.route_request_invalid",
+			});
+			await expect(host.callRoute("DELETE", path, { user })).rejects.toMatchObject({
+				code: "plugin.route_request_invalid",
+			});
 		}
 
 		// A well-formed id still reaches the lookup and answers 404 when absent.

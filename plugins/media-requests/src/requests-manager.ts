@@ -191,7 +191,8 @@ export class RequestsManager {
 			if (!request) {
 				throw new RequestNotFoundError(`Request with ID ${id} not found.`);
 			}
-			if (!isAdmin && requesterUserId && request.requestedBy.userId !== requesterUserId) {
+			// Fail closed: a non-admin caller without an identity cannot prove ownership.
+			if (!isAdmin && (!requesterUserId || request.requestedBy.userId !== requesterUserId)) {
 				throw new RequestPermissionError("You do not have permission to delete this request.");
 			}
 

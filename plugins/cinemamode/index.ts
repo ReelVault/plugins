@@ -1,7 +1,11 @@
-import { definePlugin, fail, ok } from "@reelvault/sdk/plugin";
+import { definePlugin, fail, ok, t } from "@reelvault/sdk/plugin";
 import { config } from "./config";
 import { PreRollManager } from "./src/pre-roll.manager";
 import type { PreRollResponse } from "./types";
+
+/** `pre_roll_<id>` must stay within the 128-character plugin storage key cap. */
+const MAX_MEDIA_FILE_ID_CHARS = 119;
+const PreRollQuerySchema = t.Object({ mediaFileId: t.String({ minLength: 1, maxLength: MAX_MEDIA_FILE_ID_CHARS }) });
 
 export default definePlugin(config, {
 	async setup(host) {
@@ -19,6 +23,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/pre-roll",
 			access: "user",
+			query: PreRollQuerySchema,
 			handler: async ({ query }) => {
 				const mediaFileId = typeof query.mediaFileId === "string" ? query.mediaFileId : "";
 				if (!mediaFileId) return fail(400, "invalid_request", { field: "mediaFileId" });
@@ -33,6 +38,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/preview",
 			access: "admin",
+			query: PreRollQuerySchema,
 			handler: async ({ query }) => {
 				const mediaFileId = typeof query.mediaFileId === "string" ? query.mediaFileId : "";
 				if (!mediaFileId) return fail(400, "invalid_request", { field: "mediaFileId" });

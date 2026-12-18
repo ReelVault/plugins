@@ -85,6 +85,40 @@ function shouldSeek(current: number, target: number, tolerance: number): boolean
 	return Math.abs(current - target) > Math.max(0, finite(tolerance, DRIFT_TOLERANCE_SECONDS));
 }
 
+const CONTROL_STYLES = `
+	:host { display: inline-flex; align-items: center; gap: 6px; position: relative; font-size: 12px; }
+	.status { font-variant-numeric: tabular-nums; color: var(--muted-foreground, #888); }
+	input { width: 90px; border: 1px solid var(--border, #8885); border-radius: 6px; background: transparent;
+		color: inherit; padding: 3px 6px; font-size: 12px; }
+	button { border: 1px solid var(--border, #8885); background: var(--secondary, #8882); color: inherit;
+		border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 12px; }
+	button:disabled { opacity: 0.4; cursor: not-allowed; }
+	.chat { position: absolute; bottom: 100%; right: 0; width: 280px; padding: 8px; z-index: 20;
+		border: 1px solid var(--border, #8885); border-radius: 8px;
+		background: var(--background, #111); color: var(--foreground, #eee); }
+	.chat-log { max-height: 160px; overflow: auto; margin-bottom: 6px; }
+	.chat-log div { padding: 2px 0; overflow-wrap: anywhere; }
+	.chat-row { display: flex; gap: 4px; }
+	.chat-row input { flex: 1; width: auto; }
+`;
+
+function createInput(dataAttribute: string, ariaLabel: string, placeholder: string): HTMLInputElement {
+	const input = document.createElement("input");
+	input.setAttribute(dataAttribute, "");
+	input.setAttribute("aria-label", ariaLabel);
+	input.placeholder = placeholder;
+	return input;
+}
+
+function createButton(action: string, label: string, disabled = true): HTMLButtonElement {
+	const button = document.createElement("button");
+	button.type = "button";
+	button.dataset.action = action;
+	button.textContent = label;
+	button.disabled = disabled;
+	return button;
+}
+
 class WatchTogetherControls extends HTMLElement {
 	#host: ReelVaultHost | null = null;
 	#room: RoomView | null = null;
@@ -104,46 +138,45 @@ class WatchTogetherControls extends HTMLElement {
 	constructor() {
 		super();
 		const shadow = this.attachShadow({ mode: "open" });
-		shadow.innerHTML = `
-			<style>
-				:host { display: inline-flex; align-items: center; gap: 6px; position: relative; font-size: 12px; }
-				.status { font-variant-numeric: tabular-nums; color: var(--muted-foreground, #888); }
-				input { width: 90px; border: 1px solid var(--border, #8885); border-radius: 6px; background: transparent;
-					color: inherit; padding: 3px 6px; font-size: 12px; }
-				button { border: 1px solid var(--border, #8885); background: var(--secondary, #8882); color: inherit;
-					border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 12px; }
-				button:disabled { opacity: 0.4; cursor: not-allowed; }
-				.chat { position: absolute; bottom: 100%; right: 0; width: 280px; padding: 8px; z-index: 20;
-					border: 1px solid var(--border, #8885); border-radius: 8px;
-					background: var(--background, #111); color: var(--foreground, #eee); }
-				.chat-log { max-height: 160px; overflow: auto; margin-bottom: 6px; }
-				.chat-log div { padding: 2px 0; overflow-wrap: anywhere; }
-				.chat-row { display: flex; gap: 4px; }
-				.chat-row input { flex: 1; width: auto; }
-			</style>
-			<span class="status" data-status>plugin host unavailable</span>
-			<input data-code aria-label="Room code" placeholder="Room code" />
-			<input data-invite aria-label="Invite token" placeholder="Invite (optional)" />
-			<button type="button" data-action="join" disabled>Join</button>
-			<button type="button" data-action="leave" disabled>Leave</button>
-			<button type="button" data-action="play" disabled>Play</button>
-			<button type="button" data-action="pause" disabled>Pause</button>
-			<button type="button" data-action="seek" disabled>Seek to host</button>
-			<button type="button" data-action="chat" disabled>Chat</button>
-			<div class="chat" data-chat hidden>
-				<div class="chat-log" data-chat-log></div>
-				<div class="chat-row">
-					<input data-chat-input aria-label="Chat message" placeholder="Message" />
-					<button type="button" data-action="send-chat">Send</button>
-				</div>
-			</div>
-		`;
-		this.#status = shadow.querySelector<HTMLElement>("[data-status]");
-		this.#chatPanel = shadow.querySelector<HTMLElement>("[data-chat]");
-		this.#chatLog = shadow.querySelector<HTMLElement>("[data-chat-log]");
-		this.#chatInput = shadow.querySelector<HTMLInputElement>("[data-chat-input]");
-		this.#codeInput = shadow.querySelector<HTMLInputElement>("[data-code]");
-		this.#inviteInput = shadow.querySelector<HTMLInputElement>("[data-invite]");
+		const style = document.createElement("style");
+		style.textContent = CONTROL_STYLES;
+		const status = document.createElement("span");
+		status.className = "status";
+		status.setAttribute("data-status", "");
+		status.textContent = "plugin host unavailable";
+		const codeInput = createInput("data-code", "Room code", "Room code");
+		const inviteInput = createInput("data-invite", "Invite token", "Invite (optional)");
+		const chatInput = createInput("data-chat-input", "Chat message", "Message");
+		const chatPanel = document.createElement("div");
+		chatPanel.className = "chat";
+		chatPanel.setAttribute("data-chat", "");
+		chatPanel.hidden = true;
+		const chatLog = document.createElement("div");
+		chatLog.className = "chat-log";
+		chatLog.setAttribute("data-chat-log", "");
+		const chatRow = document.createElement("div");
+		chatRow.className = "chat-row";
+		chatRow.append(chatInput, createButton("send-chat", "Send", false));
+		chatPanel.append(chatLog, chatRow);
+		shadow.append(
+			style,
+			status,
+			codeInput,
+			inviteInput,
+			createButton("join", "Join"),
+			createButton("leave", "Leave"),
+			createButton("play", "Play"),
+			createButton("pause", "Pause"),
+			createButton("seek", "Seek to host"),
+			createButton("chat", "Chat"),
+			chatPanel,
+		);
+		this.#status = status;
+		this.#chatPanel = chatPanel;
+		this.#chatLog = chatLog;
+		this.#chatInput = chatInput;
+		this.#codeInput = codeInput;
+		this.#inviteInput = inviteInput;
 		for (const button of shadow.querySelectorAll<HTMLButtonElement>("button[data-action]")) {
 			button.addEventListener("click", () => this.#onAction(button.dataset.action));
 		}

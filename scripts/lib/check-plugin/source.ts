@@ -193,6 +193,14 @@ export function checkSource(text: string, file: string, declared: ReadonlySet<st
 			continue;
 		}
 
+		if (isPluginUiPath(file)) {
+			const htmlSink = rawHtmlSinkMessage(tokens, index);
+			if (htmlSink !== undefined) {
+				add(file, token.line, "error", "FORBIDDEN_HTML_SINK", htmlSink);
+				continue;
+			}
+		}
+
 		const call =
 			hostCall(tokens, index) ??
 			aliasCall(tokens, index, aliases) ??
@@ -542,6 +550,67 @@ function forbiddenMessage(tokens: TokenList, index: number, aliases: ReadonlyMap
 				return `${moduleName} imports are not allowed; ${suggestion}`;
 		}
 	}
+
+	return undefined;
+}
+
+const HTML_SINK_HINT = "build DOM nodes and set textContent";
+
+function isPluginUiPath(file: string): boolean {
+	return file === "ui" || file.startsWith("ui/");
+}
+
+/** True for an assignment (`=`, `+=`, …) at `index`, not an equality comparison (`==`, `===`). */
+function isAssignmentAt(tokens: TokenList, index: number): boolean {
+	const token = tokens[index];
+	if (isPunctuation(token, "=")) return !isPunctuation(tokens[index + 1], "=");
+	if (token?.kind !== "punct") return false;
+
+	return ["+", "-", "*", "/", "%", "&", "|", "^"].includes(token.text) && isPunctuation(tokens[index + 1], "=");
+}
+
+/**
+ * Raw HTML sinks in plugin UI run in the host page's origin, so a single
+ * interpolated value is stored XSS there. UI code must build DOM nodes and
+ * assign textContent instead.
+ */
+function rawHtmlSinkMessage(tokens: TokenList, index: number): string | undefined {
+	const token = tokens[index];
+	if (token === undefined) return undefined;
+
+	if (token.kind === "string") {
+		if (
+			(token.value === "innerHTML" || token.value === "outerHTML" || token.value === "srcdoc") &&
+			isPunctuation(tokens[index - 1], "[") &&
+			isPunctuation(tokens[index + 1], "]") &&
+			isAssignmentAt(tokens, index + 2)
+		)
+			return `${token.value} assignment is not allowed in plugin UI; ${HTML_SINK_HINT}`;
+
+		return undefined;
+	}
+	if (token.kind !== "name") return undefined;
+
+	if (token.text === "dangerouslySetInnerHTML") return `dangerouslySetInnerHTML is not allowed in plugin UI; ${HTML_SINK_HINT}`;
+	if (token.text === "innerHTML" || token.text === "outerHTML" || token.text === "srcdoc" || token.text === "srcDoc") {
+		if (isAssignmentAt(tokens, index + 1)) return `${token.text} assignment is not allowed in plugin UI; ${HTML_SINK_HINT}`;
+		return undefined;
+	}
+	if (
+		(token.text === "insertAdjacentHTML" ||
+			token.text === "createContextualFragment" ||
+			token.text === "setHTMLUnsafe" ||
+			token.text === "parseHTMLUnsafe") &&
+		isCallAt(tokens, index + 1)
+	)
+		return `${token.text}( is not allowed in plugin UI; ${HTML_SINK_HINT}`;
+	if (
+		token.text === "document" &&
+		isPunctuation(tokens[index + 1], ".") &&
+		(isName(tokens[index + 2], "write") || isName(tokens[index + 2], "writeln")) &&
+		isCallAt(tokens, index + 3)
+	)
+		return "document.write( is not allowed in plugin UI; build DOM nodes and set textContent";
 
 	return undefined;
 }

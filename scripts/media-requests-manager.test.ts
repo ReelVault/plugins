@@ -110,6 +110,18 @@ describe("media request manager", () => {
 		await expect(manager.deleteRequest(request.id, bob.userId)).rejects.toBeInstanceOf(RequestPermissionError);
 	});
 
+	test("refuses deletion without a requester id unless the caller is an admin", async () => {
+		const manager = new RequestsManager(createPluginTestHost(), config());
+		const request = await manager.createRequest({ title: "Mine", mediaType: "movie" }, alice);
+
+		await expect(manager.deleteRequest(request.id)).rejects.toBeInstanceOf(RequestPermissionError);
+		await expect(manager.deleteRequest(request.id, "")).rejects.toBeInstanceOf(RequestPermissionError);
+		expect(await manager.getRequestById(request.id)).not.toBeNull();
+
+		await expect(manager.deleteRequest(request.id, undefined, true)).resolves.toBeUndefined();
+		expect(await manager.getRequestById(request.id)).toBeNull();
+	});
+
 	test("keeps working past the number of requests that overflowed one storage value", async () => {
 		const host = createPluginTestHost();
 		const manager = new RequestsManager(host, config({ autoApprove: true, maxActiveRequestsPerUser: 100 }));
@@ -314,7 +326,7 @@ describe("media request manager", () => {
 		expect(serialized).not.toContain("requestedBy");
 	});
 
-	test("refuses oversized free-text fields with 400 instead of a storage error", async () => {
+	test("route schema rejects oversized free-text fields before the handler runs", async () => {
 		const host = createPluginTestHost({
 			capabilities: {
 				declared: ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
@@ -337,8 +349,9 @@ describe("media request manager", () => {
 			{ title: "Ok", mediaType: "movie", requestedByName: "x".repeat(501) },
 			{ title: "Ok", mediaType: "movie", requestedByName: "x".repeat(100_000) },
 		]) {
-			const response = await host.callRoute("POST", "/requests", { user, body });
-			expect(response.status, JSON.stringify(Object.keys(body))).toBe(400);
+			await expect(host.callRoute("POST", "/requests", { user, body })).rejects.toMatchObject({
+				code: "plugin.route_request_invalid",
+			});
 		}
 
 		const accepted = await host.callRoute("POST", "/requests", {
@@ -357,6 +370,36 @@ describe("media request manager", () => {
 			},
 		});
 		expect(accepted.status).toBe(201);
+	});
+
+	test("route schemas bound search text, provider ids and query enums", async () => {
+		const host = createPluginTestHost({
+			capabilities: {
+				declared: ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
+				granted: ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
+			},
+			config: config(),
+		});
+		await plugin.setup(host as unknown as Host);
+		const user = { id: "alice", role: "user", profileId: "alice-profile" };
+
+		for (const [path, query] of [
+			["/search", { query: "x".repeat(501), mediaType: "movie" }],
+			["/search", { query: "Ok", mediaType: "bogus" }],
+			["/details", { providerId: "x".repeat(257), externalId: "1", mediaType: "movie" }],
+			["/seasons", { providerId: "tmdb", externalId: "x".repeat(257), seasonNumber: "1" }],
+			["/discover", { category: "bogus" }],
+		] as const) {
+			await expect(host.callRoute("GET", path, { user, query })).rejects.toMatchObject({
+				code: "plugin.route_request_invalid",
+			});
+		}
+
+		const accepted = await host.callRoute("GET", "/search", {
+			user,
+			query: { query: "x".repeat(500), mediaType: "movie" },
+		});
+		expect(accepted.status).toBe(200);
 	});
 
 	test("scopes the external-id duplicate check to its provider", async () => {
@@ -396,7 +439,7 @@ describe("media request manager", () => {
 		expect(await host.storage.get("requests_list")).toEqual([shallow, noUserId, badStatus]);
 	});
 
-	test("refuses route ids that cannot be storage keys with 400 instead of a host storage error", async () => {
+	test("route params schema refuses ids that cannot be storage keys before the handler runs", async () => {
 		const host = createPluginTestHost({
 			capabilities: {
 				declared: ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
@@ -410,11 +453,12 @@ describe("media request manager", () => {
 		const longId = "x".repeat(200);
 
 		for (const path of ["/requests/bad%2Fid", "/requests/bad id", `/requests/${longId}`]) {
-			const patch = await host.callRoute("PATCH", path, { user: admin, body: { status: "approved" } });
-			expect(patch.status, path).toBe(400);
-
-			const deletion = await host.callRoute("DELETE", path, { user });
-			expect(deletion.status, path).toBe(400);
+			await expect(host.callRoute("PATCH", path, { user: admin, body: { status: "approved" } })).rejects.toMatchObject({
+				code: "plugin.route_request_invalid",
+			});
+			await expect(host.callRoute("DELETE", path, { user })).rejects.toMatchObject({
+				code: "plugin.route_request_invalid",
+			});
 		}
 
 		// A well-formed id still reaches the lookup and answers 404 when absent.

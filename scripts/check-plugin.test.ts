@@ -417,6 +417,51 @@ describe("check-plugin", () => {
 		});
 	});
 
+	test("rejects raw HTML sinks in plugin UI sources", () => {
+		const collect = (source: string, file = "ui/index.ts"): Diagnostic[] => {
+			const diagnostics: Diagnostic[] = [];
+			checkSource(source, file, new Set<string>(), (diagFile, line, severity, code, message) => {
+				diagnostics.push({ file: diagFile, line, severity, code, message });
+			});
+			return diagnostics;
+		};
+
+		const sinks: Array<[string, string]> = [
+			["element.innerHTML = value;\n", "innerHTML assignment is not allowed in plugin UI; build DOM nodes and set textContent"],
+			["element.innerHTML += value;\n", "innerHTML assignment is not allowed in plugin UI; build DOM nodes and set textContent"],
+			['element["innerHTML"] = value;\n', "innerHTML assignment is not allowed in plugin UI; build DOM nodes and set textContent"],
+			["element.outerHTML = value;\n", "outerHTML assignment is not allowed in plugin UI; build DOM nodes and set textContent"],
+			[
+				'element.insertAdjacentHTML("beforeend", value);\n',
+				"insertAdjacentHTML( is not allowed in plugin UI; build DOM nodes and set textContent",
+			],
+			[
+				"const view = <div dangerouslySetInnerHTML={{ __html: value }} />;\n",
+				"dangerouslySetInnerHTML is not allowed in plugin UI; build DOM nodes and set textContent",
+			],
+			["const frame = <iframe srcDoc={value} />;\n", "srcDoc assignment is not allowed in plugin UI; build DOM nodes and set textContent"],
+			["document.write(value);\n", "document.write( is not allowed in plugin UI; build DOM nodes and set textContent"],
+		];
+		for (const [source, message] of sinks) {
+			const diagnostics = collect(source, source.includes("<") ? "ui/widget.tsx" : "ui/index.ts");
+			expect(diagnostics).toEqual([
+				{ file: source.includes("<") ? "ui/widget.tsx" : "ui/index.ts", line: 1, severity: "error", code: "FORBIDDEN_HTML_SINK", message },
+			]);
+		}
+
+		// Reads, comparisons, strings and comments are not sinks.
+		for (const source of [
+			"const html = element.innerHTML;\n",
+			"const same = element.innerHTML === value;\n",
+			'const sample = "<div>innerHTML = x</div>";\n',
+			"// element.innerHTML = value\n",
+		]) {
+			expect(collect(source), source).toEqual([]);
+		}
+		// Backend plugin sources do not render into the host page.
+		expect(collect("element.innerHTML = buildPage();\n", "index.ts")).toEqual([]);
+	});
+
 	test("scans code inside template interpolations, including nested templates and brace depth", async () => {
 		setup();
 		const forbidden = ["FORBIDDEN_API", "bare fetch( is not allowed; use host.http.fetch (declare httpFetch)"] as const;

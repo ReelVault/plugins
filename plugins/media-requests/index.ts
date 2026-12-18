@@ -1,4 +1,4 @@
-import { definePlugin, type ProviderDiscoveryCategory, type ProviderMediaType } from "@reelvault/sdk/plugin";
+import { definePlugin, type ProviderDiscoveryCategory, type ProviderMediaType, t } from "@reelvault/sdk/plugin";
 import { config } from "./config";
 import { AvailabilityService } from "./src/availability";
 import { AvailabilityChecker } from "./src/availability-checker";
@@ -20,6 +20,7 @@ const DISCOVERY_CATEGORIES: ReadonlySet<string> = new Set([
 
 /** Free-text caps at parse time: past these the stored value would breach the host's 64 KiB limit (HTTP 500) instead of a clean 400. */
 const MAX_TITLE_CHARS = 500;
+const MAX_SEARCH_CHARS = 500;
 const MAX_TEXT_CHARS = 5_000;
 const MAX_ID_CHARS = 256;
 const MAX_POSTER_PATH_CHARS = 2_048;
@@ -107,6 +108,93 @@ function parseCreateRequestInput(body: unknown): CreateMediaRequestInput | null 
 	};
 }
 
+const MEDIA_TYPE_SCHEMA = t.Union([t.Literal("movie"), t.Literal("tv_show")]);
+const REQUEST_STATUS_SCHEMA = t.Union([
+	t.Literal("pending"),
+	t.Literal("approved"),
+	t.Literal("in_progress"),
+	t.Literal("available"),
+	t.Literal("rejected"),
+]);
+const REQUEST_SCOPE_SCHEMA = t.Optional(t.Union([t.Literal("me"), t.Literal("all")]));
+const MEDIA_TYPE_QUERY_SCHEMA = t.Optional(MEDIA_TYPE_SCHEMA);
+const ID_FIELD_SCHEMA = t.Optional(t.String({ maxLength: MAX_ID_CHARS }));
+const NUMERIC_QUERY_SCHEMA = (maxLength: number) => t.Optional(t.String({ maxLength, pattern: "^[0-9]+$" }));
+
+const DiscoverQuerySchema = t.Object({
+	category: t.Union([
+		t.Literal("trending"),
+		t.Literal("popular"),
+		t.Literal("upcoming"),
+		t.Literal("top_rated"),
+		t.Literal("now_playing"),
+		t.Literal("recommendations"),
+		t.Literal("similar"),
+	]),
+	mediaType: MEDIA_TYPE_QUERY_SCHEMA,
+	page: NUMERIC_QUERY_SCHEMA(8),
+	window: t.Optional(t.Union([t.Literal("day"), t.Literal("week")])),
+	genreId: ID_FIELD_SCHEMA,
+	year: NUMERIC_QUERY_SCHEMA(8),
+	providerId: ID_FIELD_SCHEMA,
+	externalId: ID_FIELD_SCHEMA,
+});
+const SearchQuerySchema = t.Object({
+	query: t.Optional(t.String({ maxLength: MAX_SEARCH_CHARS })),
+	q: t.Optional(t.String({ maxLength: MAX_SEARCH_CHARS })),
+	mediaType: MEDIA_TYPE_QUERY_SCHEMA,
+});
+const ProviderMediaQuerySchema = t.Object({
+	mediaType: MEDIA_TYPE_QUERY_SCHEMA,
+	providerId: ID_FIELD_SCHEMA,
+});
+const DetailsQuerySchema = t.Object({
+	providerId: ID_FIELD_SCHEMA,
+	externalId: ID_FIELD_SCHEMA,
+	mediaType: MEDIA_TYPE_QUERY_SCHEMA,
+});
+const SeasonsQuerySchema = t.Object({
+	providerId: ID_FIELD_SCHEMA,
+	externalId: ID_FIELD_SCHEMA,
+	mediaType: MEDIA_TYPE_QUERY_SCHEMA,
+	seasonNumber: NUMERIC_QUERY_SCHEMA(8),
+});
+const RequestsListQuerySchema = t.Object({
+	scope: REQUEST_SCOPE_SCHEMA,
+	status: t.Optional(
+		t.Union([
+			t.Literal("pending"),
+			t.Literal("approved"),
+			t.Literal("in_progress"),
+			t.Literal("available"),
+			t.Literal("rejected"),
+			t.Literal("all"),
+		]),
+	),
+	mediaType: MEDIA_TYPE_QUERY_SCHEMA,
+});
+const SummaryQuerySchema = t.Object({ scope: REQUEST_SCOPE_SCHEMA });
+const CreateRequestBodySchema = t.Object({
+	title: t.String({ minLength: 1, maxLength: MAX_TITLE_CHARS }),
+	mediaType: MEDIA_TYPE_SCHEMA,
+	year: t.Optional(t.Number()),
+	overview: t.Optional(t.String({ maxLength: MAX_TEXT_CHARS })),
+	notes: t.Optional(t.String({ maxLength: MAX_TEXT_CHARS })),
+	providerId: ID_FIELD_SCHEMA,
+	externalId: ID_FIELD_SCHEMA,
+	tmdbId: ID_FIELD_SCHEMA,
+	imdbId: ID_FIELD_SCHEMA,
+	posterPath: t.Optional(t.String({ maxLength: MAX_POSTER_PATH_CHARS })),
+	requestedByName: t.Optional(t.String({ maxLength: MAX_REQUESTER_NAME_CHARS })),
+});
+const UpdateRequestBodySchema = t.Object({
+	status: REQUEST_STATUS_SCHEMA,
+	notes: t.Optional(t.String({ maxLength: MAX_TEXT_CHARS })),
+});
+const RouteIdParamsSchema = t.Object({
+	id: t.String({ maxLength: MAX_ROUTE_ID_CHARS, pattern: ROUTE_ID_PATTERN.source }),
+});
+
 export default definePlugin(config, {
 	async setup(host) {
 		const manager = new RequestsManager(host, host.config);
@@ -157,6 +245,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/discover",
 			access: "user",
+			query: DiscoverQuerySchema,
 			handler: async ({ query }) => {
 				if (!isDiscoveryCategory(query.category)) {
 					return { status: 400, body: { code: "requests.invalid_category", error: "Invalid discovery category." } };
@@ -182,6 +271,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/search",
 			access: "user",
+			query: SearchQuerySchema,
 			handler: async ({ query }) => {
 				const text = (query.query ?? query.q ?? "").trim();
 				if (!text) return { body: { items: [] } };
@@ -196,6 +286,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/genres",
 			access: "user",
+			query: ProviderMediaQuerySchema,
 			handler: async ({ query }) => ({
 				body: { genres: await discoverService.genres(parseMediaType(query.mediaType), nonEmpty(query.providerId)) },
 			}),
@@ -206,6 +297,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/details",
 			access: "user",
+			query: DetailsQuerySchema,
 			handler: async ({ query }) => {
 				const providerId = query.providerId;
 				const externalId = query.externalId;
@@ -227,6 +319,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/seasons",
 			access: "user",
+			query: SeasonsQuerySchema,
 			handler: async ({ query }) => {
 				const providerId = query.providerId;
 				const externalId = query.externalId;
@@ -248,6 +341,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/genre-tiles",
 			access: "user",
+			query: ProviderMediaQuerySchema,
 			handler: async ({ query }) => ({
 				body: { tiles: await genreTiles.list(parseMediaType(query.mediaType), nonEmpty(query.providerId)) },
 			}),
@@ -258,6 +352,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/requests",
 			access: "user",
+			query: RequestsListQuerySchema,
 			handler: async ({ query, user }) => {
 				const status = isRequestStatus(query.status) ? query.status : undefined;
 				const mediaType = query.mediaType === "movie" || query.mediaType === "tv_show" ? query.mediaType : undefined;
@@ -287,6 +382,7 @@ export default definePlugin(config, {
 			method: "GET",
 			path: "/requests/summary",
 			access: "user",
+			query: SummaryQuerySchema,
 			handler: async ({ query, user }) => {
 				const scope = query.scope === "all" && user.role === "admin" ? "all" : "me";
 				const summary = await manager.getSummary(scope === "me" ? user.id : undefined);
@@ -329,6 +425,7 @@ export default definePlugin(config, {
 			method: "POST",
 			path: "/requests",
 			access: "user",
+			body: CreateRequestBodySchema,
 			handler: async ({ body, user }) => {
 				const input = parseCreateRequestInput(body);
 				if (!input) {
@@ -370,6 +467,8 @@ export default definePlugin(config, {
 			method: "PATCH",
 			path: "/requests/:id",
 			access: "admin",
+			params: RouteIdParamsSchema,
+			body: UpdateRequestBodySchema,
 			handler: async ({ params, body }) => {
 				const id = params.id;
 
@@ -410,6 +509,7 @@ export default definePlugin(config, {
 			method: "DELETE",
 			path: "/requests/:id",
 			access: "user",
+			params: RouteIdParamsSchema,
 			handler: async ({ params, user }) => {
 				const id = params.id;
 				if (!isValidRouteId(id)) {
