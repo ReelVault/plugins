@@ -82,6 +82,8 @@ export interface Messages {
 	availabilityUnavailable: string;
 	noRequests: string;
 	manage: string;
+	scrollBack: string;
+	scrollForward: string;
 }
 
 const EN: Messages = {
@@ -168,6 +170,8 @@ const EN: Messages = {
 	availabilityUnavailable: "Availability unknown",
 	noRequests: "No requests yet.",
 	manage: "Manage",
+	scrollBack: "Scroll back",
+	scrollForward: "Scroll forward",
 };
 
 const PL: Messages = {
@@ -254,6 +258,8 @@ const PL: Messages = {
 	availabilityUnavailable: "Dostępność nieznana",
 	noRequests: "Brak próśb.",
 	manage: "Zarządzaj",
+	scrollBack: "Przewiń wstecz",
+	scrollForward: "Przewiń dalej",
 };
 
 export function getMessages(locale: string): Messages {

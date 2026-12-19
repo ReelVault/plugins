@@ -789,6 +789,7 @@ button.rv-card {
 	border: 1px solid var(--border, oklch(0.28 0.01 240));
 	border-radius: 9999px;
 	background: color-mix(in oklab, var(--background, oklch(0.12 0.005 240)) 80%, transparent);
+	-webkit-backdrop-filter: blur(4px);
 	backdrop-filter: blur(4px);
 	color: var(--foreground, #fafafa);
 	cursor: pointer;
@@ -1726,6 +1727,7 @@ span.rv-cast__avatar {
 	padding: 0;
 	border: 0;
 	background: color-mix(in oklab, var(--background, oklch(0.12 0.005 240)) 65%, transparent);
+	-webkit-backdrop-filter: blur(4px);
 	backdrop-filter: blur(4px);
 	cursor: default;
 }

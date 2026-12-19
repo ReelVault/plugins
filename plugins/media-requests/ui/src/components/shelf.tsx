@@ -22,7 +22,7 @@ function ChevronIcon({ direction }: { direction: "left" | "right" }) {
  * Horizontal carousel row. The arrows live outside the scroller and fade in
  * on hover; they page by ~90% of the visible width.
  */
-export function CarouselRow({ children }: { children: ReactNode }) {
+export function CarouselRow({ children, messages }: { children?: ReactNode; messages: Messages }) {
 	const rowRef = useRef<HTMLDivElement>(null);
 
 	const page = (direction: 1 | -1): void => {
@@ -33,13 +33,23 @@ export function CarouselRow({ children }: { children: ReactNode }) {
 
 	return (
 		<div className="rv-carousel">
-			<button type="button" className="rv-carousel__arrow rv-carousel__arrow--left" aria-label="←" onClick={() => page(-1)}>
+			<button
+				type="button"
+				className="rv-carousel__arrow rv-carousel__arrow--left"
+				aria-label={messages.scrollBack}
+				onClick={() => page(-1)}
+			>
 				<ChevronIcon direction="left" />
 			</button>
 			<div ref={rowRef} className="rv-shelf__row">
 				{children}
 			</div>
-			<button type="button" className="rv-carousel__arrow rv-carousel__arrow--right" aria-label="→" onClick={() => page(1)}>
+			<button
+				type="button"
+				className="rv-carousel__arrow rv-carousel__arrow--right"
+				aria-label={messages.scrollForward}
+				onClick={() => page(1)}
+			>
 				<ChevronIcon direction="right" />
 			</button>
 		</div>
@@ -69,7 +79,7 @@ export function Shelf({
 			{loading ? (
 				<SkeletonRow />
 			) : (
-				<CarouselRow>
+				<CarouselRow messages={messages}>
 					{cards.map((card) => (
 						<PosterCard
 							key={`${card.providerId}:${card.externalId}`}

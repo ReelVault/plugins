@@ -175,17 +175,47 @@ export function isSafeHref(value: unknown): value is string {
 	}
 }
 
-/** A plugin route path: relative to `/v1/ext/<id>/`, without traversal or a query. */
+function hasControlCharacters(value: string): boolean {
+	for (let index = 0; index < value.length; index += 1) {
+		const code = value.charCodeAt(index);
+		if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true;
+	}
+	return false;
+}
+
+/** Mirrors the SDK client's plugin path segment guard: one decode, no dot/separator/control smuggling. */
+function isUnsafeSegment(segment: string): boolean {
+	let decoded: string;
+	try {
+		decoded = decodeURIComponent(segment);
+		// Refuses a raw unpaired surrogate that decodeURIComponent passes through.
+		encodeURIComponent(segment);
+	} catch {
+		return true;
+	}
+
+	return decoded === "." || decoded === ".." || decoded.includes("/") || decoded.includes("\\") || hasControlCharacters(decoded);
+}
+
+/** A plugin file path in the `./...` form, without traversal, unsafe segments, or dot segments. */
+export function isConfinedRelativeEntry(value: unknown): boolean {
+	return typeof value === "string" && isRelativeEntry(value) && isPluginSubPath(value.slice(2));
+}
+
+/** A plugin route path: relative to `/v1/ext/<id>/`, without traversal, unsafe segments or a query. */
 export function isPluginSubPath(value: unknown): value is string {
 	if (!nonEmptyString(value)) return false;
 	const withoutLeading = value.startsWith("/") ? value.slice(1) : value;
 
 	return !(
+		withoutLeading.length === 0 ||
 		withoutLeading.startsWith("/") ||
 		withoutLeading.includes("..") ||
 		value.includes("\\") ||
 		value.includes("?") ||
 		value.includes("#") ||
-		URL_SCHEME_PREFIX.test(value)
+		URL_SCHEME_PREFIX.test(value) ||
+		hasControlCharacters(withoutLeading) ||
+		withoutLeading.split("/").some((segment) => isUnsafeSegment(segment))
 	);
 }

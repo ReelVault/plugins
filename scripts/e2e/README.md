@@ -5,16 +5,20 @@ ReelVault instance (port **4660**, data under `$E2E_ROOT/data`, web dist built f
 
 ## Requirements
 
-- Linux (the harness is Linux-only), Bun 1.4+, ffmpeg on PATH, Google Chrome at
-  `/usr/sbin/google-chrome-stable` (UI suite), network access
+- Linux (the harness is Linux-only), Bun 1.5+, ffmpeg on PATH, Playwright's
+  Chromium (`bunx playwright-core install chromium`) or `CHROME_PATH` pointing
+  at a Chrome executable for the UI suite, and network access
   (TMDB/OMDb/postman-echo/official plugin catalog).
 - The harness expects the standard workspace layout — sibling `reelvault/` and
   `website/` checkouts next to `plugins/`. When they live elsewhere, point
   `E2E_SERVER_DIR` and `E2E_WEB_DIST` at them.
-- API keys: `E2E_TMDB_KEY` and `E2E_OMDB_KEY` env vars, or a `keys.json` file in
-  the run root (`{"tmdbApiKey": "...", "omdbApiKey": "..."}`; a fresh run carries
-  over `/tmp/rv-plugins-e2e/keys.json` when it exists). Without them the provider
-  suites SKIP their real-API cases (everything else runs).
+- API keys: `E2E_TMDB_KEY` is **required** for a green run — the bootstrap
+  TMDB config and metadata scans, and the `10-tmdb` suite, fail without it
+  because later suites depend on TMDB-matched library metadata. `E2E_OMDB_KEY`
+  is optional: the OMDb real-API cases SKIP (as does OMDb configuration) when
+  it is missing. Provide keys as env vars or in `keys.json` in the run root
+  (`{"tmdbApiKey": "...", "omdbApiKey": "..."}`; a fresh run carries over
+  `/tmp/rv-plugins-e2e/keys.json` when it exists).
 
 ## Run
 
@@ -30,6 +34,9 @@ bash scripts/e2e/run-all.sh --keep           # reuse /tmp/rv-plugins-e2e and kee
 - `--fresh` (default): every run gets a new `mktemp -d` root (`rv-plugins-e2e.XXXXXX`),
   so no data, database, media, cookies or reports survive from an earlier run;
   the root is deleted at exit. Nothing depends on suite leftovers from a previous run.
+  Plugins are packaged from the current sources into this run's own temp catalog
+  (`$E2E_ROOT/dist`), so the harness never installs a stale committed zip; set
+  `E2E_ARTIFACTS_DIR` to copy reports + `server.log` there before cleanup.
 - `--keep`: reuse `/tmp/rv-plugins-e2e` (or `$E2E_ROOT` when set), no reset and no
   cleanup. It is for debugging/inspection only — the suites assume `00-bootstrap`
   ran in the same root, and an old server on :4660 is reused when healthy.
@@ -84,16 +91,19 @@ so they are not independent:
 | `50-ui` | Playwright (Chrome headless): admin plugins/installed/catalog/config pages, revision-history dialog, dashboard coming-soon widget, discover page, bug-report overlay, details trailer action, realtime propagation into Shadow DOM without reload |
 
 Results land in `$E2E_ROOT/reports/` (`summary.jsonl`, per-suite JSON,
-UI screenshots in `reports/ui/`); a fresh run deletes them at exit, so use
-`--keep` when you want to inspect them. Every suite prints PASS/FAIL per case and
-exits non-zero on failure; `run-all.sh` fails if any suite crashes or any case fails.
+UI screenshots, videos and traces in `reports/ui/`, plus `page-errors.log`);
+a fresh run deletes them at exit, so use `--keep` or `E2E_ARTIFACTS_DIR` when
+you want to inspect them. Every suite prints PASS/FAIL per case and exits
+non-zero on failure; `run-all.sh` fails if any suite crashes or any case fails.
+The UI suite fails the run on uncaught page errors or `console.error` output.
 
 ## CI
 
 `.github/workflows/e2e-nightly.yml` runs this harness nightly (schedule and
 manual dispatch only, never on PRs). It checks out `plugins`, `reelvault` and
-`website` side by side, installs ffmpeg/Chrome when the runner lacks them, and
-passes `E2E_TMDB_KEY`/`E2E_OMDB_KEY` from repository secrets when configured.
+`website` side by side, installs ffmpeg and Playwright Chromium when needed,
+passes `E2E_TMDB_KEY`/`E2E_OMDB_KEY` from repository secrets, and uploads the
+reports directory (screenshots, videos, traces) as an artifact even on failure.
 
 ## Notes
 

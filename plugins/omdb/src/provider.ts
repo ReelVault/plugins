@@ -38,62 +38,32 @@ export function createOmdbProvider(config: OmdbConfig): MetadataProvider {
 
 		async search(type: ProviderMediaType, query: string, year?: number): Promise<ProviderSearchResult[]> {
 			if (!query.trim()) return [];
-			try {
-				return await searchTitles(getApi(), type, query, year);
-			} catch (error) {
-				logger?.error("OMDb search failed", error, { type, query, year });
-				return [];
-			}
+			return await searchTitles(getApi(), type, query, year);
 		},
 
 		async getDetails(type: ProviderMediaType, externalId: string): Promise<ProviderMetadataResult | null> {
-			try {
-				return await getDetails(getApi(), type, externalId);
-			} catch (error) {
-				logger?.error("OMDb metadata details failed", error, { type, externalId });
-				return null;
-			}
+			return await getDetails(getApi(), type, externalId);
 		},
 
 		async getDetailsByExternalIds(type: ProviderMediaType, identifiers: ExternalIdentifiers): Promise<ProviderMetadataResult | null> {
 			const imdbId = identifiers.imdb?.trim();
 			if (!isValidImdbId(imdbId)) return null;
-			try {
-				return await getDetails(getApi(), type, imdbId);
-			} catch (error) {
-				logger?.error("OMDb external id lookup failed", error, { type, identifiers });
-				return null;
-			}
+			return await getDetails(getApi(), type, imdbId);
 		},
 
-		async getImages(type: ProviderMediaType, externalId: string): Promise<Array<{ type: "poster" | "backdrop"; url: string }>> {
-			try {
-				const details = await getApi().byId(externalId);
-				const poster = details?.Poster;
-				if (!poster || poster === "N/A") return [];
-				return [{ type: "poster", url: poster }];
-			} catch (error) {
-				logger?.error("OMDb artwork lookup failed", error, { type, externalId });
-				return [];
-			}
+		async getImages(_type: ProviderMediaType, externalId: string): Promise<Array<{ type: "poster" | "backdrop"; url: string }>> {
+			const details = await getApi().byId(externalId);
+			const poster = details?.Poster;
+			if (!poster || poster === "N/A") return [];
+			return [{ type: "poster", url: poster }];
 		},
 
 		async getSeasonDetails(externalId: string, seasonNumber: number): Promise<ProviderSeasonResult | null> {
-			try {
-				return await getSeason(getApi(), externalId, seasonNumber);
-			} catch (error) {
-				logger?.error("OMDb season details failed", error, { externalId, seasonNumber });
-				return null;
-			}
+			return await getSeason(getApi(), externalId, seasonNumber);
 		},
 
 		async getEpisodeDetails(externalId: string, seasonNumber: number, episodeNumber: number): Promise<ProviderEpisodeResult | null> {
-			try {
-				return await getEpisode(getApi(), externalId, seasonNumber, episodeNumber);
-			} catch (error) {
-				logger?.error("OMDb episode details failed", error, { externalId, seasonNumber, episodeNumber });
-				return null;
-			}
+			return await getEpisode(getApi(), externalId, seasonNumber, episodeNumber);
 		},
 
 		async test(): Promise<boolean> {

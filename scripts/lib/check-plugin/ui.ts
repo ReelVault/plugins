@@ -11,8 +11,8 @@ import {
 	type AddDiagnostic,
 	display,
 	isArray,
+	isConfinedRelativeEntry,
 	isLocalizedText,
-	isPluginSubPath,
 	isRecord,
 	isRelativeEntry,
 	isSafeHref,
@@ -420,7 +420,7 @@ function checkSeasonalEventFiles(value: unknown, ctx: Context): void {
 	}
 	for (let index = 0; index < value.length; index += 1) {
 		const file: unknown = value[index];
-		if (!(isPluginSubPath(file) && !file.startsWith("/")))
+		if (!isConfinedRelativeEntry(file))
 			ctx.add(
 				"ui.json",
 				ctx.line("seasonalEventFiles"),

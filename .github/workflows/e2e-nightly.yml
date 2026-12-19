@@ -8,7 +8,7 @@ name: Plugins E2E (nightly)
 # Provider keys use the harness's existing env contract, no new secret names:
 #   E2E_TMDB_KEY  required for a green run (00-bootstrap fails without it)
 #   E2E_OMDB_KEY  optional (the OMDb cases SKIP when it is missing)
-# ffmpeg and Chrome are installed below only when the runner lacks them.
+# ffmpeg and Playwright's pinned Chromium are installed below only when needed.
 
 on:
   schedule:
@@ -85,7 +85,12 @@ jobs:
           bun install --frozen-lockfile
           for dir in plugins/* plugins/*/ui; do
             [ -f "$dir/package.json" ] || continue
-            (cd "$dir" && bun install)
+            if [ -f "$dir/bun.lock" ]; then
+              (cd "$dir" && bun install --frozen-lockfile)
+            else
+              echo "::warning::$dir has no committed bun.lock; installing without --frozen-lockfile"
+              (cd "$dir" && bun install)
+            fi
           done
 
       - name: Install ffmpeg for the generated test media
@@ -94,18 +99,24 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg
 
-      # 50-ui launches the system Chrome from /usr/sbin/google-chrome-stable;
-      # the runner image ships Chrome elsewhere.
-      - name: Provide Chrome at the harness path
-        run: |
-          set -euo pipefail
-          chrome="$(command -v google-chrome-stable || command -v google-chrome)"
-          sudo mkdir -p /usr/sbin
-          sudo ln -sf "$chrome" /usr/sbin/google-chrome-stable
+      # 50-ui uses the pinned playwright-core devDependency and its matching
+      # Chromium; CHROME_PATH can override it on hosts with a custom build.
+      - name: Install Playwright Chromium
+        working-directory: workspace/plugins
+        run: bunx playwright-core install --with-deps chromium
 
       - name: Run the E2E harness
         working-directory: workspace/plugins
         env:
           E2E_TMDB_KEY: ${{ secrets.E2E_TMDB_KEY }}
           E2E_OMDB_KEY: ${{ secrets.E2E_OMDB_KEY }}
+          E2E_ARTIFACTS_DIR: ${{ github.workspace }}/e2e-artifacts
         run: bash scripts/e2e/run-all.sh
+
+      - name: Upload E2E reports and artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugins-e2e-reports
+          path: e2e-artifacts/
+          if-no-files-found: warn

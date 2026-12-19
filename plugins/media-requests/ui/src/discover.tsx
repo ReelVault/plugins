@@ -319,7 +319,7 @@ export function DiscoverPage() {
 		return (
 			<section key={key} className="rv-shelf">
 				<h3 className="rv-shelf__title">{title}</h3>
-				<CarouselRow>
+				<CarouselRow messages={messages}>
 					{tiles.map((tile) => (
 						<GenreTileCard key={`${tile.mediaType}:${tile.id}`} tile={tile} onSelect={(selected) => detach(openGenre(selected))} />
 					))}
@@ -335,7 +335,7 @@ export function DiscoverPage() {
 			elements.push(
 				<section key="recent-requests" className="rv-shelf">
 					<h3 className="rv-shelf__title">{messages.recentRequests}</h3>
-					<CarouselRow>
+					<CarouselRow messages={messages}>
 						{requests.map((request) => (
 							<RequestCard
 								key={request.id}

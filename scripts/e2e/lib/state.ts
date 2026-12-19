@@ -22,7 +22,7 @@ const WORKSPACE_ROOT = resolve(import.meta.dir, "..", "..", "..", "..");
 /** Sibling checkouts; point the env overrides elsewhere when they do not live next to plugins/. */
 export const SERVER_DIR = process.env.E2E_SERVER_DIR ?? join(WORKSPACE_ROOT, "reelvault");
 export const WEB_DIST = process.env.E2E_WEB_DIST ?? join(WORKSPACE_ROOT, "website", "dist");
-export const PLUGINS_DIST = join(import.meta.dir, "..", "..", "..", "dist", "plugins");
+export const PLUGINS_DIST = process.env.E2E_PLUGINS_DIST ?? join(import.meta.dir, "..", "..", "..", "dist", "plugins");
 
 export const PLUGIN_ZIPS = [
 	"org.reelvault.tmdb",

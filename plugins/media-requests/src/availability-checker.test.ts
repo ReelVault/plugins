@@ -29,7 +29,7 @@ interface TestMetadata {
 	readonly type: "movie" | "tv_show";
 	readonly title: string;
 	readonly releaseDate?: string;
-	readonly externalIds?: Array<{ providerId: string; externalId: string }>;
+	readonly externalIds?: Array<{ providerId: string; entityType: "movie" | "tv_show" | "season"; externalId: string }>;
 }
 
 interface MarkedAvailable {
@@ -42,6 +42,8 @@ interface HostOptions {
 	readonly ignoreOffset?: boolean;
 	/** Metadata items `host.metadata.get` resolves, by id; unknown ids resolve to null. */
 	readonly metadataItems?: Readonly<Record<string, TestMetadata>>;
+	/** Metadata ids whose lookup rejects instead of resolving. */
+	readonly metadataGetErrorIds?: readonly string[];
 }
 
 function makeChecker(
@@ -65,6 +67,7 @@ function makeChecker(
 		},
 		metadata: {
 			get: (metadataId: string) => {
+				if (hostOptions.metadataGetErrorIds?.includes(metadataId)) return Promise.reject(new Error("metadata lookup failed"));
 				const item = hostOptions.metadataItems?.[metadataId];
 
 				return Promise.resolve(item ? { id: metadataId, externalIds: [], contentRating: null, ...item } : null);
@@ -108,6 +111,61 @@ describe("checkMetadata title matching", () => {
 
 		expect(await checker.checkMetadata("meta-tv")).toBe(1);
 		expect(marked).toEqual([{ requestId: "fargo-tv", metadataId: "meta-tv" }]);
+	});
+});
+
+describe("checkMetadata external-id matching", () => {
+	test("matches a provider external id only when its entity type agrees with the request media type", async () => {
+		const movieRequest = makeRequest("Shared Id", {
+			id: "movie-request",
+			mediaType: "movie",
+			providerId: "tmdb",
+			externalId: "1396",
+		});
+		const tvRequest = makeRequest("Different Show Title", {
+			id: "tv-request",
+			mediaType: "tv_show",
+			providerId: "tmdb",
+			externalId: "1396",
+		});
+		const movieMetadata = {
+			"meta-show": {
+				type: "tv_show" as const,
+				title: "Shared Id Show",
+				externalIds: [{ providerId: "tmdb", entityType: "tv_show" as const, externalId: "1396" }],
+			},
+		};
+
+		const movieCheck = makeChecker([movieRequest], [], { metadataItems: movieMetadata });
+		expect(await movieCheck.checker.checkMetadata("meta-show")).toBe(0);
+		expect(movieCheck.marked).toEqual([]);
+
+		const tvCheck = makeChecker([tvRequest], [], { metadataItems: movieMetadata });
+		expect(await tvCheck.checker.checkMetadata("meta-show")).toBe(1);
+		expect(tvCheck.marked).toEqual([{ requestId: "tv-request", metadataId: "meta-show" }]);
+
+		const movieIdentityMetadata = {
+			"meta-movie": {
+				type: "movie" as const,
+				title: "Another Movie Title",
+				externalIds: [{ providerId: "tmdb", entityType: "movie" as const, externalId: "1396" }],
+			},
+		};
+		const movieIdentityCheck = makeChecker([movieRequest], [], { metadataItems: movieIdentityMetadata });
+		expect(await movieIdentityCheck.checker.checkMetadata("meta-movie")).toBe(1);
+		expect(movieIdentityCheck.marked).toEqual([{ requestId: "movie-request", metadataId: "meta-movie" }]);
+
+		// A season identity with the same provider id never fulfils a title request either.
+		const seasonMetadata = {
+			"meta-season": {
+				type: "movie" as const,
+				title: "Different Title",
+				externalIds: [{ providerId: "tmdb", entityType: "season" as const, externalId: "1396" }],
+			},
+		};
+		const movieSeasonCheck = makeChecker([movieRequest], [], { metadataItems: seasonMetadata });
+		expect(await movieSeasonCheck.checker.checkMetadata("meta-season")).toBe(0);
+		expect(movieSeasonCheck.marked).toEqual([]);
 	});
 });
 
@@ -216,6 +274,28 @@ describe("syncAllRequests file-name matching", () => {
 		);
 		expect(await episodeFile.checker.syncAllRequests()).toEqual({ checked: 1, fulfilled: 1 });
 		expect(episodeFile.marked).toEqual([{ requestId: "fargo-tv", metadataId: "meta-movie" }]);
+	});
+
+	test("rejects a matched file whose metadata type contradicts the request when the file kind is unstated", async () => {
+		const request = makeRequest("Fargo", { id: "fargo-tv", mediaType: "tv_show", year: 1996 });
+		const { checker, marked } = makeChecker([request], [{ mediaFileId: "file-1", fileName: "Fargo.1996.mkv", metadataId: "meta-movie" }], {
+			metadataItems: { "meta-movie": { type: "movie", title: "Fargo", releaseDate: "1996-03-08" } },
+		});
+
+		expect(await checker.syncAllRequests()).toEqual({ checked: 1, fulfilled: 0 });
+		expect(marked).toEqual([]);
+	});
+
+	test("keeps the file match when the metadata type lookup fails", async () => {
+		const request = makeRequest("Fargo", { id: "fargo-tv", mediaType: "tv_show", year: 1996 });
+		const { checker, marked } = makeChecker(
+			[request],
+			[{ mediaFileId: "file-1", fileName: "Fargo.1996.S01E01.mkv", metadataId: "meta-broken" }],
+			{ metadataGetErrorIds: ["meta-broken"] },
+		);
+
+		expect(await checker.syncAllRequests()).toEqual({ checked: 1, fulfilled: 1 });
+		expect(marked).toEqual([{ requestId: "fargo-tv", metadataId: "meta-broken" }]);
 	});
 
 	test("first matching request wins per file, and each request is fulfilled once", async () => {

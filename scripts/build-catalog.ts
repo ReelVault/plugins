@@ -15,7 +15,7 @@
  */
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
-import { isAbsolute, join, relative as relativePath, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { zipSync } from "fflate";
 import { bundledEntryPath } from "./bundled-entry";
@@ -28,13 +28,15 @@ import {
 	resolveEntryDate,
 } from "./catalog-history";
 import { changelogVersionProblem } from "./lib/check-plugin/changelog";
-import { isArray, isPluginSubPath, nonEmptyString } from "./lib/check-plugin/common";
+import { stageSeasonalEvents } from "./lib/seasonal-events";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PLUGINS_DIR = join(ROOT, "plugins");
-const DIST_DIR = join(ROOT, "dist");
+const DIST_DIR = process.env.CATALOG_DIST_DIR ? resolve(process.env.CATALOG_DIST_DIR) : join(ROOT, "dist");
 const DIST_PLUGINS_DIR = join(DIST_DIR, "plugins");
 const CATALOG_FILE_NAME = "reelvault-catalog.json";
+/** E2E only: build every plugin from current source into its own temp catalog instead of reusing packaged zips. */
+const FORCE_REBUILD = process.env.CATALOG_FORCE_REBUILD === "1";
 const BASE_URL = (process.env.CATALOG_BASE_URL ?? "https://raw.githubusercontent.com/ReelVault/plugins/main/dist").replace(/\/$/, "");
 const SCHEMA_FILE_PATTERN = /^schema(-[a-z0-9]+)?\.ts$/;
 const TYPESCRIPT_EXTENSION_PATTERN = /\.ts$/;
@@ -235,47 +237,6 @@ async function buildPluginUi(sourceDir: string): Promise<void> {
 	if ((await build.exited) !== 0) throw new Error(`UI build failed for ${uiDir}`);
 }
 
-/** True when `target` resolves inside `root` (lexically; both inputs are already absolute). */
-function isPathInside(root: string, target: string): boolean {
-	const rel = relativePath(root, target);
-
-	return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-}
-
-/**
- * Packs the event files `ui.json` lists and the images they name, at the same
- * relative paths. Every plugin-supplied path is validated as a subpath and
- * resolved+confined to both the source and staging directories, so a traversal
- * entry cannot read or write outside the plugin package.
- */
-async function stageSeasonalEvents(sourceDir: string, stagingDir: string): Promise<void> {
-	const sourceRoot = resolve(sourceDir);
-	const stagingRoot = resolve(stagingDir);
-	const confined = (path: string): { sourcePath: string; stagingPath: string } => {
-		if (!isPluginSubPath(path) || path.startsWith("/")) throw new Error(`Seasonal event path must be a plugin-relative subpath: ${path}`);
-		const sourcePath = resolve(sourceRoot, path);
-		const stagingPath = resolve(stagingRoot, path);
-		if (!(isPathInside(sourceRoot, sourcePath) && isPathInside(stagingRoot, stagingPath)))
-			throw new Error(`Seasonal event path escapes the plugin directory: ${path}`);
-
-		return { sourcePath, stagingPath };
-	};
-	const stage = async (path: string): Promise<void> => {
-		const { sourcePath, stagingPath } = confined(path);
-		await Bun.write(stagingPath, await Bun.file(sourcePath).arrayBuffer());
-	};
-	const ui: unknown = await Bun.file(join(sourceDir, "ui.json")).json();
-	const eventFiles = isRecord(ui) && isArray(ui.seasonalEventFiles) ? ui.seasonalEventFiles.filter(nonEmptyString) : [];
-	for (const eventFile of eventFiles) {
-		const event: unknown = await Bun.file(confined(eventFile).sourcePath).json();
-		const decorations = isRecord(event) && isArray(event.decorations) ? event.decorations : [];
-		await stage(eventFile);
-		for (const decoration of decorations) {
-			if (isRecord(decoration) && nonEmptyString(decoration.asset)) await stage(decoration.asset);
-		}
-	}
-}
-
 /**
  * Compiles every type-safe schema module (`ui/schema.ts`, `ui/schema-*.ts`) to
  * `ui/dist/<name>.json`, which the plugin's `ui.json` references via `schemaRef`.
@@ -330,6 +291,7 @@ async function stageUiAssets(sourceDist: string, stagingDir: string): Promise<vo
 
 const catalogEntries: CatalogEntry[] = [];
 const previousEntries = await readPreviousEntries();
+await mkdir(DIST_DIR, { recursive: true });
 
 for (const pluginDirName of (await readdir(PLUGINS_DIR, { withFileTypes: true }))
 	.filter((entry) => entry.isDirectory())
@@ -362,7 +324,8 @@ for (const pluginDirName of (await readdir(PLUGINS_DIR, { withFileTypes: true })
 
 	// A packaged version is never rebuilt: its checksum is what clients verify, and
 	// a rebuild would change it. Source changes need a version bump to be released.
-	if (await Bun.file(zipPath).exists()) {
+	// CATALOG_FORCE_REBUILD is only for the E2E harness's private temp catalog.
+	if (!FORCE_REBUILD && (await Bun.file(zipPath).exists())) {
 		const zip = await readFile(zipPath);
 		catalogEntries.push({
 			...entryBase,

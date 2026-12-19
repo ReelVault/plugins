@@ -532,6 +532,23 @@ describe("community markers admin pagination", () => {
 		expect(await service.host.storage.get(`media_segments_${FILE}`)).toEqual([{ id: "legacy-invalid" }]);
 	});
 
+	test("sweeps dangling author-index keys before refusing at the per-user cap", async () => {
+		const service = await startService();
+		const existingId = await submitId(service);
+		const existingKeys = (await service.host.storage.get(`author.${AUTHOR.id}`)) as string[];
+		expect(existingKeys).toHaveLength(1);
+		const dangling = Array.from({ length: MAX_SEGMENTS_PER_USER_TOTAL - 1 }, (_, index) => `segment.${"0".repeat(15)}.dangling-${index}`);
+		await service.host.storage.set(`author.${AUTHOR.id}`, [...existingKeys, ...dangling]);
+
+		const secondId = await submitId(service);
+
+		const authorKeys = (await service.host.storage.get(`author.${AUTHOR.id}`)) as string[];
+		expect(authorKeys).toHaveLength(2);
+		expect(authorKeys.some((key) => key.includes("dangling"))).toBe(false);
+		const listed = await call(service, "GET", "/segments", { user: VIEWER, query: { mediaFileId: FILE } });
+		expect((listed.body as SegmentBody[]).map((segment) => segment.id).toSorted()).toEqual([existingId, secondId].toSorted());
+	});
+
 	test("compacts dangling file-index keys so creating a segment keeps both old and new entries", async () => {
 		const service = await startService();
 		const firstId = await submitId(service);

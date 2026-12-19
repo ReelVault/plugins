@@ -323,9 +323,12 @@ export class ReportsManager {
 
 	private async readReport(id: string): Promise<BugReport | undefined> {
 		const entry = await this.readReportEntry(id);
-		// A corrupt entry met on a single read is dropped from the index too, so
-		// it cannot squat there against the stored-reports cap forever.
-		if (entry.corrupt) await this.removeFromIndex([id]);
+		// A corrupt entry met on a single read is deleted and dropped from the
+		// index too, so it cannot squat there against the stored-reports cap forever.
+		if (entry.corrupt) {
+			await this.host.storage.delete(this.reportKey(id));
+			await this.removeFromIndex([id]);
+		}
 
 		return entry.report;
 	}
@@ -349,18 +352,24 @@ export class ReportsManager {
 
 	private async readReports(ids: readonly string[]): Promise<BugReport[]> {
 		const reports: BugReport[] = [];
-		// Ids from the index whose entry is corrupt or gone: dropped from the
-		// index below, in one update, so they stop counting against the cap.
+		// Ids from the index whose entry is corrupt or gone: corrupt values are
+		// deleted, and all stale ids are dropped from the index in one update, so
+		// they stop counting against the cap.
 		const staleIds: string[] = [];
+		const corruptIds: string[] = [];
 		for (let start = 0; start < ids.length; start += READ_BATCH_SIZE) {
 			const batch = await Promise.all(
 				ids.slice(start, start + READ_BATCH_SIZE).map(async (id) => ({ id, entry: await this.readReportEntry(id) })),
 			);
 			for (const { id, entry } of batch) {
 				if (entry.report) reports.push(entry.report);
-				else staleIds.push(id);
+				else {
+					staleIds.push(id);
+					if (entry.corrupt) corruptIds.push(id);
+				}
 			}
 		}
+		await Promise.all(corruptIds.map((id) => this.host.storage.delete(this.reportKey(id))));
 		await this.removeFromIndex(staleIds);
 
 		return reports;
@@ -379,19 +388,49 @@ export class ReportsManager {
 		const ids = keys
 			.filter((key) => key.startsWith(REPORT_KEY_PREFIX))
 			.map((key) => key.slice(REPORT_KEY_PREFIX.length))
-			.filter((id) => id !== "" && this.reportKey(id).length <= 128)
-			.slice(0, MAX_STORED_REPORTS);
-		if (ids.length === 0) return [];
+			.filter((id) => id !== "" && this.reportKey(id).length <= 128);
+		const capped = await this.capRebuiltIds(ids);
+		if (capped.length === 0) return [];
 
 		try {
-			await this.host.storage.set(INDEX_KEY, ids);
+			// Merge, never replace: a concurrent create may have appended its id
+			// between the read above and this write. The merge keeps current ids
+			// first, so the concurrent report wins the cap over rebuilt ones.
+			const merged = await this.host.storage.update(INDEX_KEY, (current) => mergeIds(current, capped).slice(0, MAX_STORED_REPORTS));
+			if (isStringArray(merged)) return merged;
 		} catch (error) {
 			this.host.logger.warn("Failed to persist the rebuilt bug report index", {
 				error: error instanceof Error ? error.message : String(error),
 			});
 		}
 
-		return ids;
+		return capped;
+	}
+
+	/**
+	 * The rebuilt ids capped to the index budget. More stored keys than the cap
+	 * can only exist after a corrupt/wiped index; the newest reports by createdAt
+	 * are kept (id breaks ties) so the survivors are deterministic instead of
+	 * depending on the host's key order. Unreadable entries are dropped here;
+	 * readReports also sweeps them out of the index.
+	 */
+	private async capRebuiltIds(ids: readonly string[]): Promise<string[]> {
+		if (ids.length <= MAX_STORED_REPORTS) return [...ids];
+
+		const entries: Array<{ id: string; createdAt: string }> = [];
+		for (let start = 0; start < ids.length; start += READ_BATCH_SIZE) {
+			const batch = await Promise.all(
+				ids.slice(start, start + READ_BATCH_SIZE).map(async (id) => ({ id, entry: await this.readReportEntry(id) })),
+			);
+			for (const { id, entry } of batch) {
+				if (entry.report) entries.push({ id, createdAt: entry.report.createdAt });
+			}
+		}
+
+		return entries
+			.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id))
+			.slice(0, MAX_STORED_REPORTS)
+			.map((entry) => entry.id);
 	}
 
 	/** Moves reports kept by earlier versions into per-report keys once. Every caller shares that run, so no write can interleave with it. */

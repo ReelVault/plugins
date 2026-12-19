@@ -1,13 +1,13 @@
-import { existsSync, mkdirSync } from "node:fs";
-import { createRequire } from "node:module";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { chromium } from "playwright-core";
 import { Api } from "./lib/client";
 import { ensure, Suite } from "./lib/report";
-import { ADMIN_ACCOUNT, BASE_URL, E2E_ROOT, REPORTS_DIR, readState, USER_A } from "./lib/state";
+import { ADMIN_ACCOUNT, BASE_URL, REPORTS_DIR, readState, USER_A } from "./lib/state";
 
 const suite = new Suite("50-ui");
-const UI_DIR = join(E2E_ROOT, "ui");
 const SHOTS = join(REPORTS_DIR, "ui");
+const pageErrors: string[] = [];
 
 interface Browser {
 	newContext(options?: Record<string, unknown>): Promise<UiContext>;
@@ -17,6 +17,10 @@ interface Browser {
 interface UiContext {
 	newPage(): Promise<UiPage>;
 	addCookies(cookies: unknown[]): Promise<void>;
+	tracing: {
+		start(options?: Record<string, unknown>): Promise<void>;
+		stop(options?: Record<string, unknown>): Promise<void>;
+	};
 	close(): Promise<void>;
 }
 
@@ -40,15 +44,30 @@ interface UiLocator {
 	textContent(options?: Record<string, unknown>): Promise<string | null>;
 }
 
-function ensurePlaywrightCore(): () => { chromium: { launch(options: Record<string, unknown>): Promise<Browser> } } {
-	if (!existsSync(join(UI_DIR, "node_modules", "playwright-core"))) {
-		mkdirSync(UI_DIR, { recursive: true });
-		const init = Bun.spawnSync(["bun", "add", "playwright-core@1.55.0"], { cwd: UI_DIR });
-		suite.expect(init.exitCode === 0, `bun add playwright-core failed: ${init.stderr.toString().slice(-300)}`);
-	}
-	process.env.NODE_PATH = join(UI_DIR, "node_modules");
-	const required = createRequire(join(UI_DIR, "package.json"));
-	return () => required("playwright-core") as { chromium: { launch(options: Record<string, unknown>): Promise<Browser> } };
+function trackPageErrors(page: UiPage, label: string): void {
+	page.on("pageerror", (payload) => {
+		const error = payload as { message?: string } | string;
+		const message = typeof error === "string" ? error : (error.message ?? String(payload));
+		pageErrors.push(`[${label}] pageerror: ${message}`);
+	});
+	page.on("console", (payload) => {
+		const message = payload as { type?: () => string; text?: () => string };
+		if (message.type?.() !== "error") return;
+		pageErrors.push(`[${label}] console.error: ${message.text?.() ?? String(payload)}`);
+	});
+}
+
+function trackedContext(context: UiContext, label: string): UiContext {
+	return {
+		newPage: async () => {
+			const page = await context.newPage();
+			trackPageErrors(page, label);
+			return page;
+		},
+		addCookies: (cookies) => context.addCookies(cookies),
+		tracing: context.tracing,
+		close: () => context.close(),
+	};
 }
 
 async function loginPage(browser: Browser, email: string, password: string, profileId: string): Promise<UiContext> {
@@ -66,7 +85,11 @@ async function loginPage(browser: Browser, email: string, password: string, prof
 	}
 	suite.expect(switched.status === 200, `profile switch -> ${switched.status} ${JSON.stringify(switched.body)}`);
 	const rawCookies = [sessionCookie, ...extractSetCookies(switched.headers)];
-	const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+	const context = await browser.newContext({
+		viewport: { width: 1440, height: 900 },
+		recordVideo: { dir: join(SHOTS, "videos"), size: { width: 1440, height: 900 } },
+	});
+	await context.tracing.start({ screenshots: true, snapshots: true });
 	const cookies = rawCookies.map((raw) => {
 		const separator = raw.indexOf("=");
 		return {
@@ -79,7 +102,7 @@ async function loginPage(browser: Browser, email: string, password: string, prof
 		};
 	});
 	await context.addCookies(cookies);
-	return context;
+	return trackedContext(context, email);
 }
 
 function extractSetCookies(headers: Headers): string[] {
@@ -214,15 +237,18 @@ async function main(): Promise<void> {
 	const admin = new Api().withCookie(state.adminCookie);
 	mkdirSync(SHOTS, { recursive: true });
 
-	const { chromium } = ensurePlaywrightCore()();
-	const executablePath = "/usr/sbin/google-chrome-stable";
-	const browser: Browser = await chromium.launch({ executablePath, headless: true });
+	const launchOptions: Record<string, unknown> = { headless: true };
+	if (process.env.CHROME_PATH) launchOptions.executablePath = process.env.CHROME_PATH;
+	const browser = (await chromium.launch(launchOptions)) as unknown as Browser;
+	const contexts: Array<{ name: string; context: UiContext }> = [];
 
 	try {
 		const userA = new Api().withCookie(state.userACookie);
 		await cleanupStaleUserRequests(userA);
 		const adminContext = await loginPage(browser, ADMIN_ACCOUNT.email, ADMIN_ACCOUNT.password, state.adminProfileId);
+		contexts.push({ name: "admin", context: adminContext });
 		const userContext = await loginPage(browser, USER_A.email, USER_A.password, state.userAProfileId);
+		contexts.push({ name: "user", context: userContext });
 
 		await suite.case("admin plugins page lists all installed plugins", async (s) => {
 			const page = await adminContext.newPage();
@@ -438,9 +464,23 @@ async function main(): Promise<void> {
 			}
 		});
 
-		await adminContext.close();
-		await userContext.close();
+		await suite.case("no uncaught page JS errors occurred", (s) => {
+			writeFileSync(join(SHOTS, "page-errors.log"), pageErrors.length > 0 ? `${pageErrors.join("\n")}\n` : "");
+			s.expect(pageErrors.length === 0, pageErrors.slice(0, 10).join("\n"));
+		});
 	} finally {
+		for (const { name, context } of contexts) {
+			try {
+				await context.tracing.stop({ path: join(SHOTS, `trace-${name}.zip`) });
+			} catch (error) {
+				console.log(`    [trace] could not save ${name} trace: ${error instanceof Error ? error.message : String(error)}`);
+			}
+			try {
+				await context.close();
+			} catch (error) {
+				console.log(`    [ui] could not close ${name} context: ${error instanceof Error ? error.message : String(error)}`);
+			}
+		}
 		await browser.close();
 	}
 

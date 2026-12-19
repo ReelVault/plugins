@@ -520,16 +520,16 @@ describe("media request manager", () => {
 		const manager = new RequestsManager(host, config());
 		const existing = await manager.createRequest({ title: "Existing", mediaType: "movie" }, alice);
 		const concurrent = legacyRequest("concurrent-1", "Concurrent", "2024-01-01T00:00:00.000Z");
-		await host.storage.set("media_request_concurrent-1", concurrent);
 		await host.storage.set("media_requests_index", []);
 
 		const originalList = host.storage.list.bind(host.storage);
 		let injected = false;
 		host.storage.list = async (prefix?: string) => {
 			const keys = await originalList(prefix);
-			// The rebuild has just listed its keys; a create now appends its id before the rebuild persists.
+			// The rebuild has just listed its keys; a create now stores and indexes a request before the rebuild persists.
 			if (!injected && prefix === "media_request_") {
 				injected = true;
+				await host.storage.set("media_request_concurrent-1", concurrent);
 				await host.storage.update("media_requests_index", (current) => [
 					...(Array.isArray(current) ? current.filter((id): id is string => typeof id === "string") : []),
 					"concurrent-1",
@@ -538,12 +538,12 @@ describe("media request manager", () => {
 			return keys;
 		};
 
-		await manager.getAllRequests();
+		const listed = await manager.getAllRequests();
 		host.storage.list = originalList;
 
 		expect(await host.storage.get("media_requests_index")).toContain("concurrent-1");
-		// The next read goes through the merged index, so the concurrent request is visible.
-		expect((await manager.getAllRequests()).map((request) => request.id).toSorted()).toEqual([existing.id, "concurrent-1"].toSorted());
+		// The rebuilding read already sees the merged index, not only the next read.
+		expect(listed.map((request) => request.id).toSorted()).toEqual([existing.id, "concurrent-1"].toSorted());
 	});
 
 	test("caps a rebuilt index deterministically to the newest requests", async () => {

@@ -31,6 +31,8 @@ export interface Messages {
 	reportNew: string;
 	submitMarker: string;
 	submitting: string;
+	voteUp: string;
+	voteDown: string;
 	endAfterStart: string;
 	hiddenHint: string;
 	loadFailed: string;
@@ -79,6 +81,8 @@ const EN: Messages = {
 	reportNew: "Report new",
 	submitMarker: "Submit marker",
 	submitting: "Submitting…",
+	voteUp: "Upvote",
+	voteDown: "Downvote",
 	endAfterStart: "The end time must be after the start time.",
 	hiddenHint: "Hidden from other viewers until an administrator decides.",
 	loadFailed: "Could not load the segments.",
@@ -140,6 +144,8 @@ const PL: Messages = {
 	reportNew: "Zgłoś nowy",
 	submitMarker: "Zgłoś znacznik",
 	submitting: "Zgłaszanie…",
+	voteUp: "Głosuj za",
+	voteDown: "Głosuj przeciw",
 	endAfterStart: "Koniec musi być później niż początek.",
 	hiddenHint: "Ukryty dla innych widzów, dopóki administrator nie podejmie decyzji.",
 	loadFailed: "Nie udało się wczytać segmentów.",

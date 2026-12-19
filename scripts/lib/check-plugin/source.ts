@@ -752,11 +752,12 @@ interface AliasBinding {
 function hostAliases(tokens: TokenList): HostAliasScan {
 	const aliases = new Map<string, HostAlias>();
 	const hostTokenIndexes = new Set<number>();
+	const bracePairs = matchingBracePairs(tokens);
 	for (let index = 0; index < tokens.length; index += 1) {
 		const token = tokens[index];
 		if (token === undefined) continue;
 
-		const bindings = aliasBindings(tokens, index);
+		const bindings = aliasBindings(tokens, index, bracePairs);
 		if (bindings === undefined) continue;
 
 		let cursor = bindings.after;
@@ -787,8 +788,27 @@ function hostAliases(tokens: TokenList): HostAliasScan {
 	return { aliases, hostTokenIndexes };
 }
 
+/** Every `{`/`}` pair in one pass, so matching a closing brace never rescans the file. */
+function matchingBracePairs(tokens: TokenList): ReadonlyMap<number, number> {
+	const openStack: number[] = [];
+	const pairs = new Map<number, number>();
+	for (let index = 0; index < tokens.length; index += 1) {
+		const token = tokens[index];
+		if (isPunctuation(token, "{") || isPunctuation(token, "${")) openStack.push(index);
+		else if (isPunctuation(token, "}")) {
+			const open = openStack.pop();
+			if (open !== undefined) pairs.set(index, open);
+		}
+	}
+	return pairs;
+}
+
 /** The names bound at `index` (a plain name or a destructuring pattern), and where the assignment's `=` may start. */
-function aliasBindings(tokens: TokenList, index: number): { list: AliasBinding[]; after: number } | undefined {
+function aliasBindings(
+	tokens: TokenList,
+	index: number,
+	bracePairs: ReadonlyMap<number, number>,
+): { list: AliasBinding[]; after: number } | undefined {
 	const token = tokens[index];
 	if (token === undefined) return undefined;
 
@@ -799,11 +819,10 @@ function aliasBindings(tokens: TokenList, index: number): { list: AliasBinding[]
 
 	if (!isPunctuation(token, "}")) return undefined;
 	// Only a `}` ending a destructuring assignment can bind aliases; checking the
-	// assignment first keeps the backward brace scan off ordinary closing braces
-	// (deeply nested objects would otherwise make it quadratic).
+	// assignment first skips ordinary closing braces without touching the pair map.
 	const after = isPunctuation(tokens[index + 1], ":") ? skipTypeTokens(tokens, index + 2) : index + 1;
 	if (!(isPunctuation(tokens[after], "=") && isName(tokens[after + 1], "host"))) return undefined;
-	const open = matchingOpenBrace(tokens, index);
+	const open = bracePairs.get(index);
 	if (open === undefined) return undefined;
 	// A `{` right after `:` is a type annotation (`const opts: { fetch: F } = host.http`), not a pattern.
 	if (isPunctuation(tokens[open - 1], ":")) return undefined;
@@ -811,21 +830,6 @@ function aliasBindings(tokens: TokenList, index: number): { list: AliasBinding[]
 	if (list.length === 0) return undefined;
 
 	return { list, after };
-}
-
-/** The `{` matching the `}` at `closeIndex`, counting nested object patterns. */
-function matchingOpenBrace(tokens: TokenList, closeIndex: number): number | undefined {
-	let depth = 0;
-	for (let index = closeIndex; index >= 0; index -= 1) {
-		const token = tokens[index];
-		if (isPunctuation(token, "}")) depth += 1;
-		else if (isPunctuation(token, "{")) {
-			depth -= 1;
-			if (depth === 0) return index;
-		}
-	}
-
-	return undefined;
 }
 
 /** The plain property bindings of a destructuring pattern (`{ fetch }` / `{ fetch: f }`); rest and nested patterns are skipped. */

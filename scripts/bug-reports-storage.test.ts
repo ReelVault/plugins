@@ -50,6 +50,8 @@ describe("bug report storage", () => {
 
 		expect((await manager.getAllReports()).map((report) => report.id)).toEqual([created.id]);
 		expect(await host.storage.get("bug_reports_index")).toEqual([created.id]);
+		// The corrupt value is deleted too, not just hidden from the index.
+		expect(await host.storage.get("bug_report_corrupt-1")).toBeUndefined();
 	});
 
 	test("rebuilds a corrupt index from the per-report keys instead of orphaning every report", async () => {
@@ -64,6 +66,78 @@ describe("bug report storage", () => {
 		expect(rebuilt).toHaveLength(2);
 		expect(rebuilt).toContain(first.id);
 		expect(rebuilt).toContain(second.id);
+	});
+
+	test("a rebuild merges with a concurrent create instead of overwriting its id", async () => {
+		const host = createPluginTestHost();
+		const manager = new ReportsManager(host, config);
+		const existing = await manager.createReport({ title: "Existing" }, alice);
+		const concurrent = legacyReport("concurrent-1", "2024-01-01T00:00:00.000Z");
+		await host.storage.set("bug_reports_index", []);
+
+		const originalList = host.storage.list.bind(host.storage);
+		let injected = false;
+		host.storage.list = async (prefix?: string) => {
+			const keys = await originalList(prefix);
+			// The rebuild has just listed its keys; a create now stores and indexes a report before the rebuild persists.
+			if (!injected && prefix === "bug_report_") {
+				injected = true;
+				await host.storage.set("bug_report_concurrent-1", concurrent);
+				await host.storage.update("bug_reports_index", (current) => [
+					...(Array.isArray(current) ? current.filter((id): id is string => typeof id === "string") : []),
+					"concurrent-1",
+				]);
+			}
+			return keys;
+		};
+
+		const listed = await manager.getAllReports();
+		host.storage.list = originalList;
+
+		expect(await host.storage.get("bug_reports_index")).toContain("concurrent-1");
+		expect(listed.map((report) => report.id).toSorted()).toEqual([existing.id, "concurrent-1"].toSorted());
+	});
+
+	test("caps a rebuilt index deterministically to the newest reports", async () => {
+		const host = createPluginTestHost();
+		const total = 1_502;
+		for (let index = 0; index < total; index += 1) {
+			const id = `cap-${index}`;
+			const createdAt = new Date(Date.UTC(2020, 0, 1) + index * 1_000).toISOString();
+			await host.storage.set(`bug_report_${id}`, legacyReport(id, createdAt));
+		}
+		await host.storage.set("bug_reports_index", "corrupt");
+		const manager = new ReportsManager(host, config);
+
+		const listed = await manager.getAllReports();
+
+		expect(listed).toHaveLength(1_500);
+		const ids = listed.map((report) => report.id);
+		expect(ids).not.toContain("cap-0");
+		expect(ids).not.toContain("cap-1");
+		expect(ids).toContain("cap-1501");
+		const index = (await host.storage.get("bug_reports_index")) as string[];
+		expect(index).toHaveLength(1_500);
+		expect(new Set(index)).toEqual(new Set(ids));
+	});
+
+	test("refuses a new report when the stored-report cap is reached", async () => {
+		const host = createPluginTestHost();
+		const closed = { ...legacyReport("seed", "2024-01-01T00:00:00.000Z"), status: "closed" as const };
+		for (let index = 0; index < 1_500; index += 1) {
+			const id = `full-${index}`;
+			await host.storage.set(`bug_report_${id}`, { ...closed, id, title: `Report ${id}`, reportedBy: bob });
+		}
+		await host.storage.set(
+			"bug_reports_index",
+			Array.from({ length: 1_500 }, (_, index) => `full-${index}`),
+		);
+		const manager = new ReportsManager(host, config);
+
+		await expect(manager.createReport({ title: "One too many" }, alice)).rejects.toMatchObject({
+			code: "bug_reports.conflict",
+			message: expect.stringContaining("storage is full"),
+		});
 	});
 
 	test("sweeps stale index ids before applying the storage cap", async () => {

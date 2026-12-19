@@ -244,6 +244,35 @@ describe("trailers manager", () => {
 		}
 	});
 
+	test("adoption keeps the newest lookup entries and deletes rejected over-cap or invalid keys", async () => {
+		const seeded: Record<string, unknown> = {};
+		const keys: string[] = [];
+		for (let index = 0; index < MAX_LOOKUP_ENTRIES + 2; index += 1) {
+			const key = toStorageKey("trailer_title", `legacy title ${index}`);
+			keys.push(key);
+			seeded[key] = { noTrailer: true, checkedAt: new Date(Date.UTC(2020, 0, 1) + index * 60_000).toISOString() };
+		}
+		const corruptKey = toStorageKey("trailer_tmdb", "corrupt");
+		seeded[corruptKey] = { unexpected: true };
+		const { manager, host } = await createManager(seeded);
+		const freshKey = toStorageKey("trailer_title", "fresh title");
+
+		await manager.getTrailer(undefined, { title: "fresh title" });
+
+		const indexed = (await host.storage.get("trailers_lookup_index")) as string[];
+		expect(indexed).toHaveLength(MAX_LOOKUP_ENTRIES);
+		expect(indexed[0]).toBe(freshKey);
+		// Newest legacy entries survive in recency order; the oldest entries past the cap are removed.
+		expect(indexed[1]).toBe(keys.at(-1) ?? "");
+		expect(indexed[2]).toBe(keys.at(-2) ?? "");
+		expect(await host.storage.get(corruptKey)).toBeUndefined();
+		expect(await host.storage.get(keys[0] ?? "")).toBeUndefined();
+		expect(await host.storage.get(keys[1] ?? "")).toBeUndefined();
+		expect(await host.storage.get(keys[2] ?? "")).toBeUndefined();
+		expect(await host.storage.get(keys[3] ?? "")).toBeDefined();
+		expect(await host.storage.list("trailer_title_")).toHaveLength(MAX_LOOKUP_ENTRIES);
+	});
+
 	test("a failed lookup cache write is logged and does not fail the response", async () => {
 		const { manager, host } = await createManager();
 		const cacheKey = toStorageKey("trailer_title", "unwritable title");
@@ -259,6 +288,75 @@ describe("trailers manager", () => {
 		expect(warn).toHaveBeenCalledWith("Failed to store the trailer lookup cache entry", expect.objectContaining({ cacheKey }));
 		host.storage.set = originalSet;
 		expect(await host.storage.get(cacheKey)).toBeUndefined();
+	});
+
+	test("a failed lookup index write rolls back the stored value", async () => {
+		const { manager, host } = await createManager();
+		const cacheKey = toStorageKey("trailer_title", "rollback title");
+		const warn = spyOn(host.logger, "warn");
+		const originalUpdate = host.storage.update.bind(host.storage);
+		host.storage.update = (key, updater) => {
+			if (key === "trailers_lookup_index") return Promise.reject(new Error("injected index failure"));
+			return originalUpdate(key, updater);
+		};
+
+		expect(await manager.getTrailer(undefined, { title: "rollback title" })).toBeNull();
+		host.storage.update = originalUpdate;
+
+		expect(warn).toHaveBeenCalledWith("Failed to store the trailer lookup cache entry", expect.objectContaining({ cacheKey }));
+		expect(await host.storage.get(cacheKey)).toBeUndefined();
+	});
+
+	test("a lookup cache write of the same key waits for an earlier write that is rolling back", async () => {
+		const { manager, host } = await createManager();
+		const title = "rolling back title";
+		const cacheKey = toStorageKey("trailer_title", title);
+		const originalUpdate = host.storage.update.bind(host.storage);
+		const originalSet = host.storage.set.bind(host.storage);
+		const originalGet = host.storage.get.bind(host.storage);
+		const gate = Promise.withResolvers<void>();
+		const reached = Promise.withResolvers<void>();
+		let firstFinished = false;
+		let setCalls = 0;
+		let hideCachedValue = false;
+		let secondStoredBeforeRollbackFinished = false;
+		host.storage.update = async (key, updater) => {
+			if (key === "trailers_lookup_index" && !firstFinished) {
+				reached.resolve();
+				await gate.promise;
+				firstFinished = true;
+				throw new Error("injected index failure");
+			}
+			return originalUpdate(key, updater);
+		};
+		host.storage.set = (key, value) => {
+			if (key === cacheKey) {
+				setCalls += 1;
+				if (setCalls > 1 && !firstFinished) secondStoredBeforeRollbackFinished = true;
+			}
+			return originalSet(key, value);
+		};
+		host.storage.get = (key) => (key === cacheKey && hideCachedValue ? Promise.resolve(undefined) : originalGet(key));
+
+		const first = manager.getTrailer(undefined, { title });
+		await reached.promise;
+		// The second lookup misses the cache while the first write is still in flight.
+		hideCachedValue = true;
+		const second = manager.getTrailer(undefined, { title });
+		await Bun.sleep(20);
+		expect(secondStoredBeforeRollbackFinished).toBe(false);
+		gate.resolve();
+
+		expect(await first).toBeNull();
+		expect(await second).toBeNull();
+		host.storage.update = originalUpdate;
+		host.storage.set = originalSet;
+		host.storage.get = originalGet;
+
+		expect(secondStoredBeforeRollbackFinished).toBe(false);
+		expect(await host.storage.get(cacheKey)).toBeDefined();
+		const indexed = (await host.storage.get("trailers_lookup_index")) as string[];
+		expect(indexed).toContain(cacheKey);
 	});
 
 	test("a delayed lookup write cannot outlive its index slot", async () => {

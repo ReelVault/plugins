@@ -34,7 +34,7 @@ Want trailers before the movie starts? See [Cinemamode](../cinemamode/README.md)
 ### Routes
 
 - `GET /trailer`: the trailer for a title. Pass `metadataId`, or `title` / `tmdbId`, with optional `mediaType` and `year`.
-- `GET /stats`: the number of cached trailers, split into movies and series.
+- `GET /stats` (admin only): the number of cached trailers, split into movies and series.
 
 </details>
 

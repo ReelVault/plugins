@@ -9,6 +9,8 @@ const PID_PATH = join(E2E_ROOT, "supervisor.pid");
 interface ControlFile {
 	cmd: "restart" | "stop" | null;
 	generation: number;
+	serverPid?: number;
+	error?: string;
 }
 
 export function isSupervisorRunning(): boolean {
@@ -23,24 +25,36 @@ export function isSupervisorRunning(): boolean {
 	}
 }
 
+function readControl(): ControlFile {
+	if (!existsSync(CONTROL_PATH)) return { cmd: null, generation: 0 };
+	return JSON.parse(readFileSync(CONTROL_PATH, "utf8")) as ControlFile;
+}
+
 export async function restartServer(): Promise<void> {
-	const before = readGeneration();
-	writeFileSync(CONTROL_PATH, `${JSON.stringify({ cmd: "restart", generation: before }, null, "\t")}\n`);
+	const before = readControl();
+	const beforeGeneration = before.generation;
+	const beforePid = before.serverPid;
+	writeFileSync(CONTROL_PATH, `${JSON.stringify({ cmd: "restart", generation: beforeGeneration }, null, "\t")}\n`);
 	const deadline = Date.now() + 90_000;
 	while (Date.now() < deadline) {
 		await Bun.sleep(500);
-		if (readGeneration() > before && (await waitForHealth())) return;
+		const control = readControl();
+		if (typeof control.error === "string" && control.error.length > 0) {
+			throw new Error(`restartServer: supervisor failed to restart the server: ${control.error}`);
+		}
+		if (control.generation > beforeGeneration && (await waitForHealth())) {
+			if (beforePid !== undefined && control.serverPid !== undefined && control.serverPid === beforePid) {
+				throw new Error("restartServer: server PID did not change (restart was a no-op)");
+			}
+			return;
+		}
 	}
 	throw new Error("restartServer: supervisor did not complete restart in time");
 }
 
-function readGeneration(): number {
-	if (!existsSync(CONTROL_PATH)) return 0;
-	return (JSON.parse(readFileSync(CONTROL_PATH, "utf8")) as ControlFile).generation;
-}
-
 export async function stopServer(): Promise<void> {
-	writeFileSync(CONTROL_PATH, `${JSON.stringify({ cmd: "stop", generation: readGeneration() }, null, "\t")}\n`);
+	const current = readControl();
+	writeFileSync(CONTROL_PATH, `${JSON.stringify({ ...current, cmd: "stop", generation: current.generation }, null, "\t")}\n`);
 	const deadline = Date.now() + 20_000;
 	while (Date.now() < deadline) {
 		await Bun.sleep(500);

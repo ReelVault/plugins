@@ -145,8 +145,11 @@ export class SegmentStore {
 		const fileKey = fileIndexKey(segment.mediaFileId);
 		const dangling = new Set(danglingKeys);
 		try {
-			await this.host.storage.update(userKey, (current) => {
-				const list = parseKeyList(current);
+			await this.host.storage.update(userKey, async (current) => {
+				let list = parseKeyList(current);
+				if (list.length >= MAX_SEGMENTS_PER_USER_TOTAL) {
+					list = await this.sweepDanglingKeys(list);
+				}
 				if (list.length >= MAX_SEGMENTS_PER_USER_TOTAL) throw new SegmentLimitReached();
 				if (!list.includes(key)) list.push(key);
 				return list;
@@ -207,6 +210,12 @@ export class SegmentStore {
 			danglingKeys.push(key);
 		}
 		return { danglingKeys, segments };
+	}
+
+	/** Drops author-index keys whose segment is missing or invalid, so they cannot hold the per-user cap forever. */
+	private async sweepDanglingKeys(keys: string[]): Promise<string[]> {
+		const values = await Promise.all(keys.map((key) => this.host.storage.get(key)));
+		return keys.filter((_, index) => isSegmentSubmission(values[index]));
 	}
 
 	private async removeFromIndex(indexKey: string, segmentKey: string): Promise<void> {

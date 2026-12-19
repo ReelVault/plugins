@@ -123,7 +123,7 @@ export function DashboardComingSoon() {
 			{items === null ? (
 				<SkeletonRow />
 			) : (
-				<CarouselRow>
+				<CarouselRow messages={messages}>
 					{items.map((request) => (
 						<ComingSoonCard
 							key={request.id}

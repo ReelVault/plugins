@@ -29,7 +29,7 @@ export async function registerCollectionGapsRoutes(host: PluginHost): Promise<vo
 		route({
 			method: "GET",
 			path: "/collection-gaps/status",
-			access: "user",
+			access: "admin",
 			handler: () => ok({ configured: apiKey !== "", language, cacheHours }),
 		}),
 	);
@@ -38,7 +38,7 @@ export async function registerCollectionGapsRoutes(host: PluginHost): Promise<vo
 		route({
 			method: "GET",
 			path: "/collection-gaps/collections/:tmdbId/gaps",
-			access: "user",
+			access: "admin",
 			params: GapParams,
 			query: GapQuery,
 			handler: async ({ params, query }) => {

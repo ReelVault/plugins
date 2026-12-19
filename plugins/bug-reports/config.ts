@@ -23,8 +23,8 @@ export const config = defineConfig({
 	retentionDays: field.number({
 		label: { en: "Closed report retention (days)", pl: "Czas przechowywania zamkniętych zgłoszeń (dni)" },
 		description: {
-			en: "Days after which closed or rejected reports are deleted automatically (0 = never).",
-			pl: "Liczba dni, po których zamknięte lub odrzucone zgłoszenia są usuwane automatycznie (0 = nigdy).",
+			en: "Days after which closed, resolved or rejected reports are deleted automatically (0 = never).",
+			pl: "Liczba dni, po których zamknięte, rozwiązane lub odrzucone zgłoszenia są usuwane automatycznie (0 = nigdy).",
 		},
 		default: 90,
 		min: 0,

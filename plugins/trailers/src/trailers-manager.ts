@@ -139,6 +139,8 @@ interface ResolvedTrailerContext {
 export class TrailersManager {
 	private readonly host: PluginHost;
 	private readonly tmdbClient: TmdbTrailersClient;
+	/** Serializes writes to one lookup key so a rollback cannot delete another write's indexed value. */
+	private readonly lookupKeyLocks = new Map<string, Promise<unknown>>();
 
 	constructor(host: PluginHost, config: TrailersConfig) {
 		this.host = host;
@@ -279,29 +281,49 @@ export class TrailersManager {
 	 * trailer response still succeeds.
 	 */
 	private async writeLookupEntry(cacheKey: string, value: TrailerInfo | NoTrailerEntry): Promise<void> {
-		let stored = false;
+		await this.withLookupKeyLock(cacheKey, async () => {
+			let stored = false;
+			try {
+				await this.host.storage.set(cacheKey, value);
+				stored = true;
+				const existing = await this.readLookupIndex();
+				let evicted: string[] = [];
+				await this.host.storage.update(LOOKUP_INDEX_KEY, (storedIndex) => {
+					const indexed = lookupIndexKeys(storedIndex);
+					const current = indexed.length > 0 ? indexed : existing;
+					const combined = [cacheKey, ...current.filter((key) => key !== cacheKey)];
+					evicted = combined.slice(MAX_LOOKUP_ENTRIES);
+					return combined.slice(0, MAX_LOOKUP_ENTRIES);
+				});
+				// Evicted keys are cleanup only: an orphan stays invisible once it left the index.
+				await Promise.allSettled(evicted.map((key) => this.host.storage.delete(key)));
+			} catch (error) {
+				// Do not leave a value behind that the index does not know about; the
+				// per-key lock means no concurrent write of this key can index it in between.
+				if (stored) await this.removeUnindexedEntry(cacheKey);
+				this.host.logger.warn("Failed to store the trailer lookup cache entry", {
+					cacheKey,
+					error: error instanceof Error ? error.message : String(error),
+				});
+			}
+		});
+	}
+
+	private async withLookupKeyLock<T>(cacheKey: string, operation: () => Promise<T>): Promise<T> {
+		const previous = this.lookupKeyLocks.get(cacheKey) ?? Promise.resolve();
+		const run = (async (): Promise<T> => {
+			try {
+				await previous;
+			} catch {
+				// A failed predecessor must not block queued operations.
+			}
+			return await operation();
+		})();
+		this.lookupKeyLocks.set(cacheKey, run);
 		try {
-			await this.host.storage.set(cacheKey, value);
-			stored = true;
-			const existing = await this.readLookupIndex();
-			let evicted: string[] = [];
-			await this.host.storage.update(LOOKUP_INDEX_KEY, (storedIndex) => {
-				const indexed = lookupIndexKeys(storedIndex);
-				const current = indexed.length > 0 ? indexed : existing;
-				const combined = [cacheKey, ...current.filter((key) => key !== cacheKey)];
-				evicted = combined.slice(MAX_LOOKUP_ENTRIES);
-				return combined.slice(0, MAX_LOOKUP_ENTRIES);
-			});
-			// Evicted keys are cleanup only: an orphan stays invisible once it left the index.
-			await Promise.allSettled(evicted.map((key) => this.host.storage.delete(key)));
-		} catch (error) {
-			// Do not leave a value behind that the index does not know about; a
-			// concurrent writer may have indexed it in the meantime, so check first.
-			if (stored) await this.removeUnindexedEntry(cacheKey);
-			this.host.logger.warn("Failed to store the trailer lookup cache entry", {
-				cacheKey,
-				error: error instanceof Error ? error.message : String(error),
-			});
+			return await run;
+		} finally {
+			if (this.lookupKeyLocks.get(cacheKey) === run) this.lookupKeyLocks.delete(cacheKey);
 		}
 	}
 
@@ -320,8 +342,10 @@ export class TrailersManager {
 	/**
 	 * The lookup index. An absent, empty or invalid index says nothing about the
 	 * entries cached by earlier versions (or left by an evicted key), so the keys
-	 * that are actually stored are adopted, bounded by the cap; the following
-	 * update persists the list.
+	 * that are actually stored are adopted, newest first and bounded by the cap.
+	 * Values whose shape cannot be served and entries past the cap are deleted
+	 * instead of being left as unreachable orphans in storage; the following
+	 * update persists the adopted list.
 	 */
 	private async readLookupIndex(): Promise<string[]> {
 		const stored = await this.host.storage.get(LOOKUP_INDEX_KEY);
@@ -329,10 +353,34 @@ export class TrailersManager {
 		if (indexed.length > 0) return indexed;
 
 		const listed = await Promise.all(LOOKUP_KEY_PREFIXES.map((prefix) => this.host.storage.list(prefix)));
-		return listed
-			.flat()
-			.filter((key) => isLookupKey(key))
-			.slice(0, MAX_LOOKUP_ENTRIES);
+		const keys = [...new Set(listed.flat())].filter((key) => isLookupKey(key));
+		if (keys.length === 0) return [];
+
+		const values = await Promise.all(keys.map((key) => this.host.storage.get(key)));
+		const candidates: Array<{ key: string; time: number }> = [];
+		const rejected: string[] = [];
+		for (const [index, key] of keys.entries()) {
+			const value = values[index];
+			if (value === undefined) continue;
+			if (!(isTrailerInfo(value) || isNoTrailerEntry(value))) {
+				rejected.push(key);
+				continue;
+			}
+			const rawTime = "noTrailer" in value ? value.checkedAt : value.cachedAt;
+			const parsedTime = typeof rawTime === "string" ? Date.parse(rawTime) : Number.NaN;
+			candidates.push({ key, time: Number.isFinite(parsedTime) ? parsedTime : Number.NEGATIVE_INFINITY });
+		}
+		candidates.sort((left, right) => {
+			if (left.time !== right.time) return left.time > right.time ? -1 : 1;
+			return left.key.localeCompare(right.key);
+		});
+		const adopted = candidates.slice(0, MAX_LOOKUP_ENTRIES);
+		rejected.push(...candidates.slice(MAX_LOOKUP_ENTRIES).map((entry) => entry.key));
+		if (rejected.length > 0) {
+			await Promise.allSettled(rejected.map((key) => this.host.storage.delete(key)));
+		}
+
+		return adopted.map((entry) => entry.key);
 	}
 
 	private async resolveContext(metadataId: string | undefined, options?: TrailerQueryOptions): Promise<ResolvedTrailerContext> {

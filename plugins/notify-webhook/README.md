@@ -17,12 +17,12 @@
 
 | Field | Default | What it does |
 |---|---|---|
-| `webhookUrl` | empty | The endpoint. Every notification is `POST`ed as JSON to this URL |
+| `webhookUrl` | empty | The endpoint. Matching notifications are `POST`ed as JSON to this URL |
 | `authorizationHeader` | empty | Sent as the `Authorization` header, if set |
 | `notifyNewEpisodes` | on | Send new-episode notifications |
 | `notifySystem` | on | Send everything else: system and plugin notifications |
 
-If an endpoint does not answer within 15 seconds, ReelVault skips it, writes a log entry and still delivers to other channels.
+If an endpoint does not answer within 10 seconds, ReelVault skips it and logs a warning; other notification channels are still delivered.
 
 Plugin ID: `org.reelvault.notify-webhook`
 

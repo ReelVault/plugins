@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 
 export interface ConfirmOptions {
 	title: string;
@@ -38,18 +38,66 @@ export function useConfirm(): { ask: (options: ConfirmOptions) => Promise<boolea
 	return { ask, dialog };
 }
 
-function ConfirmSheet({ options, onConfirm, onCancel }: { options: ConfirmOptions; onConfirm: () => void; onCancel: () => void }) {
+const FOCUSABLE_SELECTOR = [
+	"a[href]",
+	"button:not([disabled])",
+	"input:not([disabled])",
+	"select:not([disabled])",
+	"textarea:not([disabled])",
+	'[tabindex]:not([tabindex="-1"])',
+].join(", ");
+
+function focusableElements(panel: HTMLElement): HTMLElement[] {
+	return [...panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter((element) => element.tabIndex >= 0);
+}
+
+export function ConfirmSheet({ options, onConfirm, onCancel }: { options: ConfirmOptions; onConfirm: () => void; onCancel: () => void }) {
 	const confirmRef = useRef<HTMLButtonElement>(null);
 	const cancelRef = useRef<HTMLButtonElement>(null);
+	const panelRef = useRef<HTMLDivElement>(null);
+	const titleId = useId();
+	const bodyId = useId();
 
 	// Focus once on open. Keyed on `danger` only: a parent re-render must not steal focus back.
 	useEffect(() => {
+		const previous = document.activeElement;
 		(options.danger ? cancelRef.current : confirmRef.current)?.focus();
+		return () => {
+			if (previous instanceof HTMLElement) previous.focus();
+		};
 	}, [options.danger]);
 
 	useEffect(() => {
 		const onKey = (event: KeyboardEvent): void => {
-			if (event.key === "Escape") onCancel();
+			if (event.key === "Escape") {
+				event.preventDefault();
+				onCancel();
+				return;
+			}
+			if (event.key !== "Tab") return;
+			const panel = panelRef.current;
+			if (!panel) return;
+			const focusable = focusableElements(panel);
+			const first = focusable[0];
+			const last = focusable.at(-1);
+			if (first === undefined || last === undefined) {
+				event.preventDefault();
+				panel.focus();
+				return;
+			}
+			const active = document.activeElement;
+			const inside = active !== null && panel.contains(active);
+			if (event.shiftKey) {
+				if (!inside || active === first) {
+					event.preventDefault();
+					last.focus();
+				}
+				return;
+			}
+			if (!inside || active === last) {
+				event.preventDefault();
+				first.focus();
+			}
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
@@ -59,11 +107,23 @@ function ConfirmSheet({ options, onConfirm, onCancel }: { options: ConfirmOption
 		<div className="rv-sheet">
 			{/* Backdrop is its own button, so clicks outside the panel cancel without a click handler on a div. */}
 			<button type="button" className="rv-sheet__scrim" tabIndex={-1} aria-label={options.cancelLabel} onClick={onCancel} />
-			<div className="rv-sheet__panel" role="alertdialog" aria-modal="true" aria-labelledby="rv-sheet-title">
-				<h2 id="rv-sheet-title" className="rv-sheet__title">
+			<div
+				ref={panelRef}
+				className="rv-sheet__panel"
+				role="alertdialog"
+				aria-modal="true"
+				aria-labelledby={titleId}
+				aria-describedby={options.body ? bodyId : undefined}
+				tabIndex={-1}
+			>
+				<h2 id={titleId} className="rv-sheet__title">
 					{options.title}
 				</h2>
-				{options.body ? <p className="rv-sheet__body">{options.body}</p> : null}
+				{options.body ? (
+					<p id={bodyId} className="rv-sheet__body">
+						{options.body}
+					</p>
+				) : null}
 				<div className="rv-sheet__actions">
 					<button ref={cancelRef} type="button" className="rv-button rv-button--outline" onClick={onCancel}>
 						{options.cancelLabel}

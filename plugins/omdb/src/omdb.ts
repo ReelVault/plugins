@@ -55,7 +55,8 @@ interface OmdbSearchResponse {
 
 const NOT_AVAILABLE = "N/A";
 const BASE_URL = "https://www.omdbapi.com/";
-const RATE_LIMIT_PATTERN = /limit/i;
+/** OMDb's `Response:"False"` messages that mean "no data", not a provider failure. */
+const NO_DATA_ERROR_PATTERN = /not found|incorrect imdb id|too many results/i;
 const IMDB_ID_PATTERN = /^tt\d{5,}$/i;
 const YEAR_PATTERN = /(\d{4})/;
 const RELEASED_DATE_PATTERN = /^(\d{1,2})\s+([A-Za-z]{3,})\s+(\d{4})$/;
@@ -135,15 +136,15 @@ export class OMDbApi {
 		if (!guard(data)) {
 			throw new OmdbApiError("OMDb returned an unexpected response payload");
 		}
-		if (data.Response === "False" && isRateLimitError(data.Error)) {
-			throw new OmdbApiError(data.Error ?? "OMDb request limit reached");
+		if (data.Response === "False" && !isNoDataError(data.Error)) {
+			throw new OmdbApiError(data.Error ?? "OMDb request failed");
 		}
 		return data;
 	}
 }
 
-function isRateLimitError(message?: string): boolean {
-	return Boolean(message && RATE_LIMIT_PATTERN.test(message));
+function isNoDataError(message?: string): boolean {
+	return Boolean(message && NO_DATA_ERROR_PATTERN.test(message));
 }
 
 export function isValidImdbId(value: string | undefined): value is string {

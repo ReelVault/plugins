@@ -242,7 +242,7 @@ export default definePlugin(config, {
 		// 1. Scheduled job for periodically cleaning up old reports
 		await host.jobs.register({
 			title: "Bug Reports cleanup",
-			description: "Deletes expired, closed and rejected bug reports according to the retention window.",
+			description: "Deletes expired, closed, resolved and rejected bug reports according to the retention window.",
 			triggers: [{ type: "interval", intervalMinutes: 1440 }],
 			handler: async () => {
 				const cleaned = await manager.cleanupOldReports();

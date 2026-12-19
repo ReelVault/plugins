@@ -360,7 +360,8 @@ export class RequestsManager {
 			// Merge, never replace: a concurrent create may have appended its id
 			// between the read above and this write. The merge keeps current ids
 			// first, so the concurrent request wins the cap over rebuilt ones.
-			await this.host.storage.update(INDEX_KEY, (current) => mergeIds(current, capped).slice(0, MAX_STORED_REQUESTS));
+			const merged = await this.host.storage.update(INDEX_KEY, (current) => mergeIds(current, capped).slice(0, MAX_STORED_REQUESTS));
+			if (isStringArray(merged)) return merged;
 		} catch (error) {
 			this.host.logger.warn("Failed to persist the rebuilt media request index", {
 				error: error instanceof Error ? error.message : String(error),

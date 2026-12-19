@@ -1,7 +1,7 @@
 import { type ReactNode, type SyntheticEvent, useCallback, useEffect, useState } from "react";
 import { detach } from "./detach";
 import { usePluginHost } from "./host-context";
-import { errorText, getMessages } from "./messages";
+import { errorText, getMessages, type Messages } from "./messages";
 import type { PublicSegment, SegmentType } from "./types";
 
 const TYPES: SegmentType[] = ["intro", "credits", "recap", "chapter", "highlight"];
@@ -19,6 +19,45 @@ function formatTime(seconds: number): string {
 	const mm = String(m).padStart(2, "0");
 	const ss = String(s).padStart(2, "0");
 	return h > 0 ? `${h}:${mm}:${ss}` : `${m}:${ss}`;
+}
+
+/** Vote controls with accessible names and pressed state for the current viewer's vote. */
+export function SegmentVoteButtons({
+	segment,
+	messages,
+	onVote,
+}: {
+	segment: PublicSegment;
+	messages: Messages;
+	onVote: (value: 1 | -1) => void;
+}) {
+	const disabled = segment.isMine || segment.status === "hidden";
+
+	return (
+		<div className="votes">
+			<button
+				type="button"
+				className={segment.userVote === 1 ? "on" : ""}
+				disabled={disabled}
+				aria-label={messages.voteUp}
+				aria-pressed={segment.userVote === 1}
+				onClick={() => onVote(1)}
+			>
+				<span aria-hidden="true">▲</span>
+			</button>
+			<span>{segment.score > 0 ? `+${segment.score}` : segment.score}</span>
+			<button
+				type="button"
+				className={segment.userVote === -1 ? "on" : ""}
+				disabled={disabled}
+				aria-label={messages.voteDown}
+				aria-pressed={segment.userVote === -1}
+				onClick={() => onVote(-1)}
+			>
+				<span aria-hidden="true">▼</span>
+			</button>
+		</div>
+	);
 }
 
 export function CommunityMarkersDialog() {
@@ -154,25 +193,7 @@ export function CommunityMarkersDialog() {
 								<button type="button" onClick={() => host.seek(segment.startSeconds)}>
 									{messages.play}
 								</button>
-								<div className="votes">
-									<button
-										type="button"
-										className={segment.userVote === 1 ? "on" : ""}
-										disabled={segment.isMine || segment.status === "hidden"}
-										onClick={() => detach(vote(segment, 1))}
-									>
-										▲
-									</button>
-									<span>{segment.score > 0 ? `+${segment.score}` : segment.score}</span>
-									<button
-										type="button"
-										className={segment.userVote === -1 ? "on" : ""}
-										disabled={segment.isMine || segment.status === "hidden"}
-										onClick={() => detach(vote(segment, -1))}
-									>
-										▼
-									</button>
-								</div>
+								<SegmentVoteButtons segment={segment} messages={messages} onVote={(value) => detach(vote(segment, value))} />
 								{segment.isMine ? (
 									<button type="button" className="danger" onClick={() => detach(remove(segment))}>
 										{messages.delete}

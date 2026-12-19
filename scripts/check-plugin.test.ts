@@ -1020,13 +1020,62 @@ describe("check-plugin", () => {
 		write("ui.json", uiWithSeasonal(["./events/christmas/event.json"]));
 		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
 
-		for (const files of [["../outside.json"], ["events/../../outside.json"], ["/etc/passwd"], "events/christmas/event.json", [42]]) {
+		for (const files of [
+			["../outside.json"],
+			["events/../../outside.json"],
+			["events/christmas/event.json"],
+			["./events/%2e%2e/outside.json"],
+			["./events/%2e%2e%2foutside.json"],
+			["./events%5coutside.json"],
+			["/etc/passwd"],
+			"events/christmas/event.json",
+			[42],
+		]) {
 			write("ui.json", uiWithSeasonal(files));
 
 			const report = await runCheckPlugin({ dir });
 			expect(summary(report), JSON.stringify(files)).toContainEqual([
 				"UI_SEASONAL_EVENT_FILE_INVALID",
 				expect.stringContaining("seasonalEventFiles"),
+			]);
+			expect(report.errors).toBe(1);
+		}
+	});
+
+	test("rejects schema paths with raw or encoded dot segments", async () => {
+		setup();
+		const uiWithSchema = (schema: unknown): string =>
+			JSON.stringify(
+				{
+					name: "Demo",
+					version: "1.0.0",
+					entry: "./dist/ui/index.js",
+					pages: [{ id: "main", path: "main", name: "Main", schema }],
+				},
+				null,
+				"\t",
+			);
+
+		write("ui.json", uiWithSchema({ data: { report: { path: "/reports/{{context.params.id}}" } }, body: [] }));
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		for (const schema of [
+			{ data: { all: { path: "a/./b" } }, body: [] },
+			{ data: { all: { path: "/reports/%2e%2e/admin" } }, body: [] },
+			{ data: { all: { path: "/reports/%2e%2e%2fadmin" } }, body: [] },
+			{ data: { all: { path: "/reports/%2fadmin" } }, body: [] },
+			{ data: { all: { path: "/reports/%5cadmin" } }, body: [] },
+			{ data: { all: { path: "/reports/.\t./admin" } }, body: [] },
+			{ data: { all: { path: "/reports/\uD800" } }, body: [] },
+			{ body: [{ type: "button", label: "Run", action: { type: "call", path: "/reports/./all" } }] },
+			{ body: [{ type: "button", label: "Run", action: { type: "delete", path: "/reports/%2e%2e/item" } }] },
+		]) {
+			write("ui.json", uiWithSchema(schema));
+
+			const report = await runCheckPlugin({ dir });
+			expect(summary(report), JSON.stringify(schema)).toContainEqual([
+				"UI_SCHEMA_PATH_INVALID",
+				expect.stringContaining("relative plugin path"),
 			]);
 			expect(report.errors).toBe(1);
 		}

@@ -47,6 +47,8 @@ The collection feature is read-only: it never changes the database or the librar
 
 ### Routes
 
+Both routes require an administrator.
+
 - `GET /collection-gaps/status` — reports whether an API key is configured, the language and the cache duration.
 - `GET /collection-gaps/collections/:tmdbId/gaps` — returns the collection with its parts and each part's status. Add `?refresh=true` to bypass the cache. Library availability is looked up on every request, including cache hits, so recently added movies show up immediately.
 

@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => ({
 	build: {
 		outDir: "dist",
 		emptyOutDir: true,
-		target: "esnext",
+		target: "es2022",
 		lib: {
 			entry: fileURLToPath(new URL("./src/index.tsx", import.meta.url)),
 			formats: ["es"],

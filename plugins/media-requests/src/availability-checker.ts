@@ -96,7 +96,6 @@ export class AvailabilityChecker {
 
 		const metaTitleNormalized = metadata.title.trim().toLowerCase();
 		const metaYear = metadata.releaseDate ? new Date(metadata.releaseDate).getFullYear() : undefined;
-		const externalIds = new Map(metadata.externalIds.map((identity) => [identity.providerId, identity.externalId] as const));
 
 		for (const req of activeRequests) {
 			const reqTitleNormalized = req.title.trim().toLowerCase();
@@ -104,8 +103,15 @@ export class AvailabilityChecker {
 			const externalId = req.externalId ?? req.tmdbId ?? req.imdbId;
 			let isMatch = false;
 
-			// Match by provider external ids
-			if (providerId && externalId && externalIds.get(providerId) === externalId) {
+			// Match by provider external ids, within the same media type: providers reuse
+			// numeric ids between movies and shows (and seasons), so an id alone is ambiguous.
+			if (
+				providerId &&
+				externalId &&
+				metadata.externalIds.some(
+					(identity) => identity.providerId === providerId && identity.externalId === externalId && identity.entityType === req.mediaType,
+				)
+			) {
 				isMatch = true;
 			} else if (metaTitleNormalized === reqTitleNormalized && metadata.type === req.mediaType) {
 				// Direct title match, within the same media type: a movie and a

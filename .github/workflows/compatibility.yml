@@ -101,7 +101,12 @@ jobs:
           bun install --frozen-lockfile
           for dir in plugins/* plugins/*/ui; do
             [ -f "$dir/package.json" ] || continue
-            (cd "$dir" && bun install)
+            if [ -f "$dir/bun.lock" ]; then
+              (cd "$dir" && bun install --frozen-lockfile)
+            else
+              echo "::warning::$dir has no committed bun.lock; installing without --frozen-lockfile"
+              (cd "$dir" && bun install)
+            fi
           done
 
       - name: Point every plugin at the freshly built SDK
@@ -116,6 +121,17 @@ jobs:
             ln -s "$(realpath --relative-to="$(dirname "$installed")" "$GITHUB_WORKSPACE/sdk")" "$installed"
           done < <(find plugins -path '*/node_modules/@reelvault/sdk' -prune -print0)
           node -e "const p=require.resolve('./node_modules/@reelvault/sdk/package.json'); if(!p.startsWith(process.env.GITHUB_WORKSPACE)){console.error('the SDK resolves outside the checkout: '+p);process.exit(1)}"
+
+      # Authorized by the plugins task item 8 (24-F-17/40-F-13): lint + dead-code
+      # run here. check-types is intentionally deferred until the blocked SDK pin
+      # bump (plugins use the newer job triggers contract absent in pinned 1.4.0).
+      - name: Lint
+        working-directory: plugins
+        run: bun run lint
+
+      - name: Dead code
+        working-directory: plugins
+        run: bun run deadcode
 
       - name: Run X57 compatibility gate
         working-directory: plugins

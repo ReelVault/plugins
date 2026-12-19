@@ -16,7 +16,7 @@
 ## Configuration (plugin settings in the admin panel)
 
 - `enabled` — turns cinema mode on (off by default)
-- `tmdbApiKey` — optional own TMDB API key
+- `tmdbApiKey` — own TMDB API key; optional in settings, but without it no trailers are found
 - `language` — preferred trailer language (`en-US` / `pl-PL`)
 - `trailerCount` — number of trailers, 1–5 (default 3)
 - `libraryOnly` — library titles only (default on)
