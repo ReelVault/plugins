@@ -6,6 +6,7 @@ import { PLUGIN_CAPABILITIES, PLUGIN_CSP_MAX_SOURCES, validateManifestDocument }
 import { createPluginTestHost } from "@reelvault/sdk/testing";
 import { formatReport, runCheckPlugin } from "./check-plugin";
 import type { Diagnostic } from "./lib/check-plugin/common";
+import { isSafeHref } from "./lib/check-plugin/common";
 import {
 	checkSource,
 	HOST_CAPABILITIES,
@@ -142,6 +143,34 @@ const TESTS_MISSING_ERROR: Diagnostic = {
 	code: "TESTS_MISSING",
 	message: "no *.test.ts, *.test.tsx, *.spec.ts or *.spec.tsx found next to the plugin or in its test folder",
 };
+
+describe("isSafeHref", () => {
+	test("accepts site-relative paths and absolute http(s) URLs", () => {
+		expect(isSafeHref("/admin/plugins")).toBe(true);
+		expect(isSafeHref("/v1/ext/org.reelvault.demo/page?a=1")).toBe(true);
+		expect(isSafeHref("https://example.com/plugin")).toBe(true);
+		expect(isSafeHref("http://localhost:3030/")).toBe(true);
+	});
+
+	test("rejects protocol-relative, backslash-smuggled and non-http(s) values", () => {
+		expect(isSafeHref("//evil.example")).toBe(false);
+		expect(isSafeHref("/\\evil.example")).toBe(false);
+		expect(isSafeHref("/path\\segment")).toBe(false);
+		expect(isSafeHref("\\evil.example")).toBe(false);
+		expect(isSafeHref("/\t/evil.example")).toBe(false);
+		expect(isSafeHref("/\n/evil.example")).toBe(false);
+		expect(isSafeHref("/\r/evil.example")).toBe(false);
+		expect(isSafeHref("/\u0000/evil.example")).toBe(false);
+		expect(isSafeHref("/\u007f/evil.example")).toBe(false);
+		expect(isSafeHref("https://example.com/\tevil")).toBe(false);
+		expect(isSafeHref(" https://example.com")).toBe(false);
+		expect(isSafeHref("/admin/plugins ")).toBe(false);
+		const scriptScheme = ["java", "script"].join("");
+		expect(isSafeHref(`${scriptScheme}:alert(1)`)).toBe(false);
+		expect(isSafeHref("data:text/html,hi")).toBe(false);
+		expect(isSafeHref("")).toBe(false);
+	});
+});
 
 describe("check-plugin", () => {
 	test("accepts a v1 plugin whose host calls match declared capabilities", async () => {

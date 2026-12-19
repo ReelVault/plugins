@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { PluginCatalogResult } from "@reelvault/sdk";
 import { chromium } from "playwright-core";
 import { Api } from "./lib/client";
 import { ensure, Suite } from "./lib/report";
@@ -282,13 +283,22 @@ async function main(): Promise<void> {
 			await page.close();
 		});
 
-		await suite.case("available tab is empty when every catalog plugin is installed", async (s) => {
+		await suite.case("available tab lists catalog plugins that are not installed", async (s) => {
+			const catalog = await admin.get<PluginCatalogResult>("/v1/admin/plugin-catalog");
+			s.expect(catalog.status === 200, `catalog -> ${catalog.status}`);
+			const expectedAvailable = catalog.body.plugins.filter((entry) => entry.status !== "installed").map((entry) => entry.name);
+
 			const page = await adminContext.newPage();
 			await page.goto(`${BASE_URL}/admin/plugins`);
 			await page.waitForSelector("text=Installed", { timeout: 20_000 });
-			await Bun.sleep(1_500);
-			const content = await deepText(page);
-			s.expect(content.includes("No plugins in the catalog") || content.includes("Plugin catalog"), "available view did not render");
+			if (expectedAvailable.length === 0) {
+				const emptyShown = await pollContent(page, "No plugins in the catalog", 20_000);
+				s.expect(emptyShown, "available view did not show the empty catalog state");
+			} else {
+				const content = await pollAllNames(page, expectedAvailable, 20_000);
+				s.expect(!content.includes("No plugins in the catalog"), "available view showed the empty state with uninstalled entries");
+				for (const name of expectedAvailable) s.expect(content.includes(name), `available plugin card missing: ${name}`);
+			}
 			await page.screenshot({ path: join(SHOTS, "admin-catalog.png"), fullPage: true });
 			await page.close();
 		});

@@ -163,9 +163,11 @@ export function isRelativeEntry(value: string): boolean {
 	return value.startsWith("./") && !value.split(PATH_SEPARATOR_PATTERN).includes("..");
 }
 
-/** Site-relative paths and absolute http(s) URLs only, matching the host UI validator. */
+/** Site-relative paths and absolute http(s) URLs only. Backslashes are rejected because browsers treat them as slashes, turning `/\evil.com` protocol-relative. */
 export function isSafeHref(value: unknown): value is string {
-	if (!nonEmptyString(value) || value.startsWith("//") || value.startsWith("\\")) return false;
+	if (!nonEmptyString(value) || hasControlCharacters(value) || value.trim() !== value || value.startsWith("//") || value.includes("\\")) {
+		return false;
+	}
 	if (value.startsWith("/")) return true;
 
 	try {

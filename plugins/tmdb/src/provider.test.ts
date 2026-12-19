@@ -260,6 +260,25 @@ describe("TMDB provider guarded fetch", () => {
 		expect(globalCalls).toEqual([]);
 	});
 
+	test("search and getGenres propagate 404 because a missing endpoint is not an empty result", async () => {
+		const globalCalls = poisonGlobalFetch();
+		const http: PluginFetch = () =>
+			Promise.resolve(
+				new Response(JSON.stringify({ status_message: "The resource you requested could not be found.", status_code: 34 }), {
+					status: 404,
+					statusText: "Not Found",
+					headers: { "Content-Type": "application/json" },
+				}),
+			);
+		const provider = await createProvider(http);
+
+		await expect(provider.search("movie", "Fight Club")).rejects.toBeInstanceOf(TMDBError);
+		await expect(provider.search("tv_show", "Fight Club")).rejects.toBeInstanceOf(TMDBError);
+		await expect(provider.getGenres?.("movie")).rejects.toBeInstanceOf(TMDBError);
+		await expect(provider.getGenres?.("tv_show")).rejects.toBeInstanceOf(TMDBError);
+		expect(globalCalls).toEqual([]);
+	});
+
 	test("a missing entity (404) stays an empty result while other failures propagate", async () => {
 		const globalCalls = poisonGlobalFetch();
 		const http: PluginFetch = () =>

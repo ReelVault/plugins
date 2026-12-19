@@ -5,10 +5,12 @@ ReelVault instance (port **4660**, data under `$E2E_ROOT/data`, web dist built f
 
 ## Requirements
 
-- Linux (the harness is Linux-only), Bun 1.5+, ffmpeg on PATH, Playwright's
-  Chromium (`bunx playwright-core install chromium`) or `CHROME_PATH` pointing
-  at a Chrome executable for the UI suite, and network access
-  (TMDB/OMDb/postman-echo/official plugin catalog).
+- Linux (the harness is Linux-only) with `bash` and the shell tools on PATH:
+  `curl`, `mktemp`, `seq`, `timeout` (coreutils) and `ss` (iproute2, used by
+  the supervisor to stop a stray server on :4660), plus Bun 1.5+, ffmpeg on
+  PATH, Playwright's Chromium (`bunx playwright-core install chromium`) or
+  `CHROME_PATH` pointing at a Chrome executable for the UI suite, and network
+  access (TMDB/OMDb/postman-echo/official plugin catalog).
 - The harness expects the standard workspace layout — sibling `reelvault/` and
   `website/` checkouts next to `plugins/`. When they live elsewhere, point
   `E2E_SERVER_DIR` and `E2E_WEB_DIST` at them.

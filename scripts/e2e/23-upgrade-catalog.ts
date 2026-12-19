@@ -1,3 +1,4 @@
+import type { PluginCatalogResult } from "@reelvault/sdk";
 import { Api } from "./lib/client";
 import { readCatalogVersion, resolvePluginZip } from "./lib/plugin-zips";
 import { ensure, Suite } from "./lib/report";
@@ -10,18 +11,15 @@ async function main(): Promise<void> {
 	const admin = new Api().withCookie(state.adminCookie);
 
 	await suite.case("catalog lists official repository entries", async (s) => {
-		const catalog = await admin.get<Array<{ id: string; versions?: unknown[] }>>("/v1/admin/plugin-catalog");
+		const catalog = await admin.get<PluginCatalogResult>("/v1/admin/plugin-catalog");
 		s.expect(catalog.status === 200, `catalog -> ${catalog.status}`);
-		const trailers = catalog.body.find((entry) => entry.id === "org.reelvault.trailers");
+		const trailers = catalog.body.plugins.find((entry) => entry.id === "org.reelvault.trailers");
 		s.expect(Boolean(trailers), "trailers missing from catalog");
 	});
 
 	await suite.case("catalog entries expose install status and version", async (s) => {
-		const catalog =
-			await admin.get<Array<{ id: string; version: string; status: string; installedVersion: string | null; repositoryId: string }>>(
-				"/v1/admin/plugin-catalog",
-			);
-		const requests = catalog.body.find((entry) => entry.id === "org.reelvault.requests");
+		const catalog = await admin.get<PluginCatalogResult>("/v1/admin/plugin-catalog");
+		const requests = catalog.body.plugins.find((entry) => entry.id === "org.reelvault.requests");
 		s.expect(Boolean(requests), "requests missing from catalog");
 		s.expect(requests?.status === "installed", `catalog status: ${requests?.status}`);
 		const requestsVersion = readCatalogVersion("org.reelvault.requests") ?? "1.0.0";
@@ -63,11 +61,11 @@ async function main(): Promise<void> {
 			const gone = await admin.get("/v1/ext/org.reelvault.trailers/stats");
 			s.expect(gone.status === 404, `route after uninstall -> ${gone.status}`);
 		}
-		const catalog = await admin.get<Array<{ id: string; version?: string }>>("/v1/admin/plugin-catalog");
+		const catalog = await admin.get<PluginCatalogResult>("/v1/admin/plugin-catalog");
 		// The install downloads from the configured (remote) repository, so the
 		// requested version must be the one that catalog advertises — the local
 		// build version may not be published yet.
-		const trailersVersion = catalog.body.find((entry) => entry.id === "org.reelvault.trailers")?.version ?? "1.0.0";
+		const trailersVersion = catalog.body.plugins.find((entry) => entry.id === "org.reelvault.trailers")?.version ?? "1.0.0";
 		const install = await admin.post<{ pluginId?: string }>("/v1/admin/plugins", {
 			cookie: state.adminCookie,
 			body: { repositoryId: official.id, pluginId: "org.reelvault.trailers", version: trailersVersion },

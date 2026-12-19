@@ -142,8 +142,18 @@ function satisfiesTarget(range: string): boolean {
 	}
 }
 
+function hasControlCharacters(value: string): boolean {
+	for (let index = 0; index < value.length; index += 1) {
+		const code = value.charCodeAt(index);
+		if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true;
+	}
+	return false;
+}
+
 function isSafeHref(value: string): boolean {
-	if (value.startsWith("//") || value.startsWith("\\")) return false;
+	if (value.length === 0 || hasControlCharacters(value) || value.trim() !== value || value.startsWith("//") || value.includes("\\")) {
+		return false;
+	}
 	if (value.startsWith("/")) return true;
 	try {
 		const url = new URL(value);
@@ -235,7 +245,7 @@ function validateQuotas(value: unknown, problems: Problems): void {
 		const quota = value[name];
 		if (quota === undefined) continue;
 		if (typeof quota !== "number" || !Number.isFinite(quota) || quota <= 0 || quota > max) {
-			add(problems, `quota '${name}' must be between 0 and ${max}`);
+			add(problems, `quota '${name}' must be between 1 and ${max}`);
 		}
 	}
 }
