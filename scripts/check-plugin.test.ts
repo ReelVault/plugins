@@ -822,7 +822,7 @@ describe("check-plugin", () => {
 		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
 	});
 
-	test("maps every hook to eventHandler, including the auth and admin hooks", async () => {
+	test("maps every hook to eventHandler, including the auth and admin hooks, and warns on unknown hooks", async () => {
 		const hooks = [
 			"beforeArtifactCreate",
 			"beforeMediaRecognition",
@@ -830,6 +830,7 @@ describe("check-plugin", () => {
 			"beforeUserRegister",
 			"beforeUserLogin",
 			"beforeUserCreate",
+			"beforeUserDelete",
 			"beforeProfileCreate",
 			"beforeStreamInit",
 			"beforeSeek",
@@ -852,8 +853,18 @@ describe("check-plugin", () => {
 		}
 
 		write("plugin.json", manifest({ capabilities: ["eventHandler"] }));
-		write("index.ts", "host.hooks.beforeUserLogin(() => undefined);\nhost.hooks.beforeSettingsUpdate(() => undefined);\n");
+		write(
+			"index.ts",
+			"host.hooks.beforeUserLogin(() => undefined);\nhost.hooks.beforeUserDelete(() => undefined);\nhost.hooks.beforeSettingsUpdate(() => undefined);\n",
+		);
 		expect(summary(await runCheckPlugin({ dir }))).toEqual([[...TESTS_MISSING]]);
+
+		// The hooks namespace stays closed: a hook the SDK does not define is still flagged.
+		write("index.ts", "host.hooks.beforeUserTeleport(() => undefined);\n");
+		expect(summary(await runCheckPlugin({ dir }))).toEqual([
+			["HOST_METHOD_UNKNOWN", "unknown host method 'host.hooks.beforeUserTeleport'; update the checker if this is a supported API"],
+			[...TESTS_MISSING],
+		]);
 	});
 
 	test("requires metadataRead for host.metadata.list", async () => {
