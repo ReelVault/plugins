@@ -1666,9 +1666,17 @@ span.rv-cast__avatar {
 }
 
 .rv-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.75rem;
 	padding: 2.5rem 0;
 	text-align: center;
 	color: var(--muted-foreground, oklch(0.7 0.015 240));
+}
+
+.rv-empty p {
+	margin: 0;
 }
 
 .rv-error {

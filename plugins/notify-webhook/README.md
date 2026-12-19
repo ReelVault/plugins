@@ -24,6 +24,9 @@
 
 If an endpoint does not answer within 10 seconds, ReelVault skips it and logs a warning; other notification channels are still delivered.
 
+> [!NOTE]
+> **Owner decision 2026-12-19:** built-in ntfy and Discord notification channels are deferred to 1.8; native push notifications stay opt-in. Until then, [Webhooks](../webhooks/README.md) covers Discord and Telegram, and this plugin can forward notifications to any JSON endpoint, including an ntfy topic URL.
+
 Plugin ID: `org.reelvault.notify-webhook`
 
 [← All plugins](../../README.md) · [Installing plugins](https://reelvault.org/guide/plugins)

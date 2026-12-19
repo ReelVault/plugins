@@ -42,6 +42,7 @@ interface UiLocator {
 	count(): Promise<number>;
 	click(options?: Record<string, unknown>): Promise<void>;
 	fill(value: string, options?: Record<string, unknown>): Promise<void>;
+	inputValue(options?: Record<string, unknown>): Promise<string>;
 	textContent(options?: Record<string, unknown>): Promise<string | null>;
 }
 
@@ -393,6 +394,47 @@ async function main(): Promise<void> {
 			s.expect(content.length > 4000, "discover page suspiciously empty");
 			await page.screenshot({ path: join(SHOTS, "user-discover.png"), fullPage: true });
 			await page.close();
+		});
+
+		await suite.case("filtered empty states offer a clear-search action", async (s) => {
+			const page = await userContext.newPage();
+			try {
+				await page.goto(`${BASE_URL}/plugins/org.reelvault.requests/page/discover`);
+				await page.waitForSelector("rv-requests-discover", { timeout: 25_000, state: "attached" });
+				await Bun.sleep(2_000);
+				const search = page.locator("rv-requests-discover input[type='search']");
+				await search.fill("zzzz-no-match-e2e");
+				await page.locator("rv-requests-discover button[type='submit']").click();
+				const noResults = await pollContent(page, "No results", 10_000);
+				s.expect(noResults, "discover search did not show the empty state");
+				const clear = page.locator("rv-requests-discover button:has-text('Clear search')");
+				s.expect((await clear.count()) > 0, "discover empty state has no Clear search action");
+				await clear.first().click();
+				await Bun.sleep(500);
+				s.expect((await search.inputValue()) === "", "discover Clear search did not reset the search input");
+				await page.screenshot({ path: join(SHOTS, "discover-clear-search.png"), fullPage: true });
+			} finally {
+				await page.close();
+			}
+
+			const adminPage = await adminContext.newPage();
+			try {
+				await adminPage.goto(`${BASE_URL}/plugins/org.reelvault.requests/page/admin`);
+				await adminPage.waitForSelector("rv-requests-admin", { timeout: 25_000, state: "attached" });
+				await Bun.sleep(2_000);
+				const search = adminPage.locator("rv-requests-admin input[type='search']");
+				await search.fill("zzzz-no-match-e2e");
+				const noResults = await pollContent(adminPage, "No results", 10_000);
+				s.expect(noResults, "admin request search did not show the empty state");
+				const clear = adminPage.locator("rv-requests-admin button:has-text('Clear search')");
+				s.expect((await clear.count()) > 0, "admin empty state has no Clear search action");
+				await clear.first().click();
+				await Bun.sleep(500);
+				s.expect((await search.inputValue()) === "", "admin Clear search did not reset the search input");
+				await adminPage.screenshot({ path: join(SHOTS, "admin-clear-search.png"), fullPage: true });
+			} finally {
+				await adminPage.close();
+			}
 		});
 
 		await suite.case("bug report floating overlay opens report dialog", async (s) => {

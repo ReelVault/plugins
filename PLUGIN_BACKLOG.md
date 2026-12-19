@@ -211,6 +211,8 @@ Detect intros and credits for TV episodes (and movies where applicable), cache f
 
 **Priority:** P1
 
+**Status (owner decision 2026-12-19):** built-in ntfy/Discord channels are deferred to 1.8; native push stays opt-in. The Webhooks plugin already covers Discord and Telegram, and Notify Webhook forwards any JSON endpoint including ntfy.
+
 ### Goal
 
 Deliver notifications to Discord, Gotify, ntfy, email, generic webhooks, and push providers with templates, retries, filters, and delivery logs.

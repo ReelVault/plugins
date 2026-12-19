@@ -1,0 +1,36 @@
+name: Catalog freshness (release tag gate)
+
+# Blocks a release tag while any plugin.json version differs from the committed
+# dist/reelvault-catalog.json (or a plugin is missing from it). Publishing stays
+# manual: this gate only verifies freshness; it never rebuilds or publishes.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugins-catalog-freshness-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  freshness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out plugins
+        uses: actions/checkout@v7
+        with:
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Check catalog freshness
+        run: bun run check-catalog-freshness --strict

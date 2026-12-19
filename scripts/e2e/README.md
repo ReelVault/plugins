@@ -83,6 +83,7 @@ so they are not independent:
 | `15-trailers` | trailer lookup by metadataId/tmdbId/title, stats, role checks |
 | `16-webhooks` | real delivery to a public echo endpoint, SSRF-blocked deliveries recorded as failures, broken Discord creds degrade cleanly, history |
 | `17-bug-reports` | report CRUD, per-user visibility, filters, admin status workflow, per-user limits, notifications, delete permissions |
+| `19-auth-abuse` | isolated fresh server on :4661 with `SETUP_TOKEN_ENABLED=true`: setup status, missing/wrong token rejected, valid token creates the admin, login returns 429 after 5 failed attempts |
 | `20-install-abuse` | hostile uploads: garbage, empty, RAR-magic, traversal, zip bomb, truncated, manifest-less, bad id, duplicate upgrade, uninstall/reinstall |
 | `21-config-abuse` | range/pattern validation, unknown-field stripping, secret redaction, roundtrip, role checks |
 | `22-routes-abuse` | auth on plugin routes, 404s, wrong methods, encoded traversal scoping, oversized bodies, injection probes, 300/min rate limit |
@@ -90,7 +91,7 @@ so they are not independent:
 | `30-roles-realtime` | adminOnly surfaces filtered from user UI manifest, realtime `requests.changed` over WS, fan-out payload leak check |
 | `40-restart-persistence` | server restart → all plugins/config/storage/routes restored |
 | `41-reload-under-load` | reload-all under traffic (no 5xx), disable/enable cycle, UI manifest updates |
-| `50-ui` | Playwright (Chrome headless): admin plugins/installed/catalog/config pages, revision-history dialog, dashboard coming-soon widget, discover page, bug-report overlay, details trailer action, realtime propagation into Shadow DOM without reload |
+| `50-ui` | Playwright (Chrome headless): admin plugins/installed/catalog/config pages, revision-history dialog, dashboard coming-soon widget, discover page, filtered-empty clear search (discover + admin), bug-report overlay, details trailer action, realtime propagation into Shadow DOM without reload |
 
 Results land in `$E2E_ROOT/reports/` (`summary.jsonl`, per-suite JSON,
 UI screenshots, videos and traces in `reports/ui/`, plus `page-errors.log`);
@@ -113,5 +114,12 @@ reports directory (screenshots, videos, traces) as an artifact even on failure.
   (passwords in `lib/state.ts`). Bootstrap enables `auth.allowRegistration`.
 - The harness caches session cookies in `$E2E_ROOT/state.json`;
   re-login happens automatically on 401.
-- Install/upload endpoints are rate-limited by the server (10/min, catalog 5/min,
-  auth endpoints 5/min) — the suites retry on 429 where a wait is expected.
+- Server rate limits stay enabled at their defaults on the shared server (for
+  example install 5/min, upload 10/min, catalog 5/min, login 5/min, plugin
+  routes 300/min) — the suites retry on 429 where a wait is expected. Only
+  `SETUP_TOKEN_ENABLED=false` is set on the shared server so `00-bootstrap` can
+  finish first-run setup from loopback; `19-auth-abuse` starts its own fresh
+  server with the token enabled and verifies token rejection and login 429s.
+- Scope: this harness covers the official plugins workspace. The plugin
+  template, docs sites and SDK client docs intentionally rely on unit and type
+  checks instead of a live-stack E2E suite (accepted gap for 1.7).

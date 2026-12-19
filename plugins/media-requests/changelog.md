@@ -1,5 +1,9 @@
 # Unreleased
 
+### Features
+
+- **Clear search from empty results** — Discover search and request management show a clear-search action when filtering leaves no rows.
+
 ### Fixes
 
 - **Legacy requests match in large libraries** — the periodic sync now scans beyond the first bounded page of media files, so an id-less request whose title matches a file later in the library is fulfilled instead of being missed on big libraries.

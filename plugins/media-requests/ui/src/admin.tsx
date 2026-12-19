@@ -248,7 +248,12 @@ export function AdminPage() {
 		}
 		const visible = visibleRequests();
 		if (visible.length === 0) {
-			return <EmptyState text={search ? messages.noResults : messages.noRequests} />;
+			return (
+				<EmptyState
+					text={search ? messages.noResults : messages.noRequests}
+					action={search ? { label: messages.clearSearch, onClick: () => setSearch("") } : undefined}
+				/>
+			);
 		}
 		return (
 			<ul className="rv-list">

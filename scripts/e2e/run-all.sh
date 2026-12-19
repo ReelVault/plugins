@@ -54,6 +54,9 @@ cleanup() {
 			if [[ -f "$E2E_ROOT/server.log" ]]; then
 				cp "$E2E_ROOT/server.log" "$E2E_ARTIFACTS_DIR/server.log" 2>/dev/null || true
 			fi
+			if [[ -f "$E2E_ROOT/auth-abuse-server.log" ]]; then
+				cp "$E2E_ROOT/auth-abuse-server.log" "$E2E_ARTIFACTS_DIR/auth-abuse-server.log" 2>/dev/null || true
+			fi
 		fi
 		rm -rf "$E2E_ROOT"
 	fi
@@ -128,6 +131,7 @@ SUITES=(
 	16-webhooks
 	17-bug-reports
 	18-api-regressions
+	19-auth-abuse
 	20-install-abuse
 	21-config-abuse
 	22-routes-abuse

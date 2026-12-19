@@ -3,7 +3,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { GenreTile, MediaAvailabilityState, MediaCard, MediaRequest, MediaRequestStatus } from "../../types";
 import { createApi, type DiscoverQuery } from "./api";
 import { useConfirm } from "./components/confirm-sheet";
-import { EmptyState, ErrorState, SkeletonGrid, SkeletonRow } from "./components/feedback";
+import { EmptyState, type EmptyStateAction, ErrorState, SkeletonGrid, SkeletonRow } from "./components/feedback";
 import { GenreTileCard } from "./components/genre-tile";
 import { PosterCard } from "./components/poster-card";
 import { RequestCard } from "./components/request-card";
@@ -55,15 +55,17 @@ function CardGrid({
 	onOpen,
 	onRequest,
 	loading = false,
+	emptyAction,
 }: {
 	cards: MediaCard[];
 	messages: Messages;
 	onOpen: (card: MediaCard) => void;
 	onRequest?: (card: MediaCard) => void;
 	loading?: boolean;
+	emptyAction?: EmptyStateAction;
 }) {
 	if (loading) return <SkeletonGrid />;
-	if (cards.length === 0) return <EmptyState text={messages.noResults} />;
+	if (cards.length === 0) return <EmptyState text={messages.noResults} action={emptyAction} />;
 	return (
 		<div className="rv-grid">
 			{cards.map((card) => (
@@ -400,7 +402,21 @@ export function DiscoverPage() {
 				))}
 				{searchResults ? <span className="rv-filterrow__count">{filteredSearch.length}</span> : null}
 			</div>
-			<CardGrid cards={filteredSearch} messages={messages} onOpen={openCard} onRequest={requestFromCard} loading={searchResults === null} />
+			<CardGrid
+				cards={filteredSearch}
+				messages={messages}
+				onOpen={openCard}
+				onRequest={requestFromCard}
+				loading={searchResults === null}
+				emptyAction={{
+					label: messages.clearSearch,
+					onClick: () => {
+						setSearchInput("");
+						setSearchTerm(null);
+						setSearchFilter("all");
+					},
+				}}
+			/>
 		</section>
 	);
 

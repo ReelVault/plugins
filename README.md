@@ -38,6 +38,9 @@ Plugins are small add-ons for [ReelVault](https://github.com/ReelVault/reelvault
 > [!CAUTION]
 > A plugin runs inside your server and can access it. Install only plugins you trust.
 
+> [!NOTE]
+> **Security model:** plugins are trusted in-process objects, not a sandbox. Author preflight checkers (such as the plugin template's `bun run check`) are lexical safety nets against common mistakes, not a security boundary; the server is authoritative for capabilities, permissions, hosts and quotas. Outbound `host.http.fetch` calls default to **60 requests per minute** when `quotas.httpRequestsPerMinute` is omitted.
+
 <div align="center">
 
 <img src="https://reelvault.org/screenshots/admin-plugins.png" alt="Installing plugins in the admin panel" width="850">

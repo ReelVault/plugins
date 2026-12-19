@@ -59,6 +59,10 @@ narrowest capability + permission reason, host-only APIs):
   `host.storage` (never `node:fs`).
 - Every changed operation gets/updates the test that observes its behavior.
   "Docs only" never needs a new test.
+- Plugins are trusted in-process code, not a sandbox. Preflight/checker scans are
+  narrow lexical safety nets, not a security boundary; the server enforces
+  capabilities, permissions, hosts and quotas (HTTP defaults to 60 requests per
+  minute when `quotas.httpRequestsPerMinute` is omitted).
 - No `any`, no suppression comments, no skipped tests, no config weakening. A
   rule that seems wrong → stop and ask.
 - `catalog.json` `sidecar` metadata (category, homepage, changelog, iconUrl) is
@@ -77,8 +81,10 @@ narrowest capability + permission reason, host-only APIs):
 - `bump-sdk.ts` — rewrites the `@reelvault/sdk` pin in `plugins/*/package.json`
   (and `ui/package.json` when mirrored); `--write` runs `bun install` per
   directory so `bun.lock` is only ever written by bun.
-- `check-catalog-freshness.ts` — warning-only comparison of each `plugin.json`
-  version with the committed `dist/reelvault-catalog.json` entry.
+- `check-catalog-freshness.ts` — comparison of each `plugin.json` version with
+  the committed `dist/reelvault-catalog.json` entry; warning-only by default,
+  `--strict` exits 1 on stale entries and backs the `v*` tag gate workflow.
+  Publishing/rebuilding the catalog stays manual.
 - `build-catalog.ts` — bundles each plugin (`@reelvault/sdk/*` stays external),
   builds `ui/`, compiles `ui/schema*.ts`, patches `plugin.json` in the zip, hashes.
 - `check-compat.1.4.0.ts` — compatibility audit for a target server version.

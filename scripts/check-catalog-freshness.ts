@@ -3,10 +3,12 @@
  * Warns when a plugin's manifest version is not the version committed in
  * dist/reelvault-catalog.json.
  *
- * Usage: bun scripts/check-catalog-freshness.ts
+ * Usage: bun scripts/check-catalog-freshness.ts [--strict]
  *
- * Warning only (exit 0): rebuilding the catalog is a release action owned by
- * build-catalog. A stale entry means the next release must repackage it.
+ * Warning only (exit 0) by default; --strict exits 1 on any stale entry and is
+ * used by the release-tag gate in .github/workflows/catalog-freshness.yml.
+ * Rebuilding the catalog is a release action owned by build-catalog: a stale
+ * entry means the next release must repackage it.
  */
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -43,6 +45,11 @@ export function formatWarning(entry: StaleCatalogEntry): string {
 		: `${entry.id}: plugin.json ${entry.pluginVersion}, catalog ${entry.catalogVersion} (rebuild the catalog on release)`;
 }
 
+/** Whether a strict freshness run must fail on these stale entries. */
+export function freshnessGateFailed(stale: readonly StaleCatalogEntry[], strict: boolean): boolean {
+	return strict && stale.length > 0;
+}
+
 /** Reads plugin id/version pairs from plugins/<id>/plugin.json, sorted by id. */
 export async function readPluginVersions(repoRoot: string): Promise<PluginVersion[]> {
 	const pluginsDir = join(repoRoot, "plugins");
@@ -74,10 +81,15 @@ export async function readCatalogVersions(repoRoot: string): Promise<Map<string,
 
 if (import.meta.main) {
 	try {
+		const strict = process.argv.includes("--strict");
 		const root = join(import.meta.dir, "..");
 		const stale = staleCatalogEntries(await readPluginVersions(root), await readCatalogVersions(root));
 		for (const entry of stale) console.warn(`check-catalog-freshness: ${formatWarning(entry)}`);
 		console.log(`${stale.length} stale catalog entr${stale.length === 1 ? "y" : "ies"}`);
+		if (freshnessGateFailed(stale, strict)) {
+			console.error("check-catalog-freshness: release gate failed; rebuild the catalog before tagging");
+			process.exit(1);
+		}
 		process.exit(0);
 	} catch (error) {
 		console.error(`check-catalog-freshness: ${errorMessage(error)}`);

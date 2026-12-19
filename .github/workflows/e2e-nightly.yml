@@ -1,6 +1,6 @@
 name: Plugins E2E (nightly)
 
-# The full 19-suite E2E harness (scripts/e2e): real server, real plugin zips,
+# The full 20-suite E2E harness (scripts/e2e): real server, real plugin zips,
 # built website, Chrome UI suite, live TMDB/OMDb/webhook endpoints. It is slow
 # and network-dependent, so it runs on a schedule (and by hand) only - never
 # on pull requests, pushes or the merge queue.

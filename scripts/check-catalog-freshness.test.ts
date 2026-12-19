@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { formatWarning, staleCatalogEntries } from "./check-catalog-freshness";
+import { formatWarning, freshnessGateFailed, staleCatalogEntries } from "./check-catalog-freshness";
 
 describe("check-catalog-freshness", () => {
 	const plugins = [
@@ -30,5 +30,12 @@ describe("check-catalog-freshness", () => {
 
 	test("is quiet when every plugin matches", () => {
 		expect(staleCatalogEntries([{ id: "a", version: "2.0.0" }], new Map([["a", "2.0.0"]]))).toEqual([]);
+	});
+
+	test("fails the release gate only in strict mode with stale entries", () => {
+		const stale = staleCatalogEntries(plugins, catalog);
+		expect(freshnessGateFailed(stale, true)).toBe(true);
+		expect(freshnessGateFailed(stale, false)).toBe(false);
+		expect(freshnessGateFailed([], true)).toBe(false);
 	});
 });

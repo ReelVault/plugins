@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ConfirmSheet } from "./components/confirm-sheet";
+import { EmptyState } from "./components/feedback";
 import { CarouselRow } from "./components/shelf";
 import { getMessages } from "./messages";
 
@@ -45,6 +46,23 @@ describe("media-requests accessibility", () => {
 		);
 
 		expect(html).not.toContain("aria-describedby");
+	});
+
+	test("EmptyState renders an action button only when one is provided", () => {
+		const plain = renderToStaticMarkup(createElement(EmptyState, { text: "No results" }));
+		expect(plain).toContain("No results");
+		expect(plain).not.toContain("<button");
+
+		const messages = getMessages("en");
+		const withAction = renderToStaticMarkup(
+			createElement(EmptyState, {
+				text: messages.noResults,
+				action: { label: messages.clearSearch, onClick: () => undefined },
+			}),
+		);
+		expect(withAction).toContain(messages.noResults);
+		expect(withAction).toContain('<button type="button"');
+		expect(withAction).toContain(messages.clearSearch);
 	});
 
 	test("carousel arrows have meaningful accessible names instead of raw arrow glyphs", () => {

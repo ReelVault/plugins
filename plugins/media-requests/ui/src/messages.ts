@@ -7,6 +7,7 @@ export interface Messages {
 	searchPlaceholder: string;
 	search: string;
 	clear: string;
+	clearSearch: string;
 	noResults: string;
 	loading: string;
 	error: string;
@@ -95,6 +96,7 @@ const EN: Messages = {
 	searchPlaceholder: "Search movies and series",
 	search: "Search",
 	clear: "Clear",
+	clearSearch: "Clear search",
 	noResults: "No results",
 	loading: "Loading…",
 	error: "Something went wrong",
@@ -183,6 +185,7 @@ const PL: Messages = {
 	searchPlaceholder: "Szukaj filmów i seriali",
 	search: "Szukaj",
 	clear: "Wyczyść",
+	clearSearch: "Wyczyść wyszukiwanie",
 	noResults: "Brak wyników",
 	loading: "Ładowanie…",
 	error: "Coś poszło nie tak",

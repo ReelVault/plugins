@@ -35,7 +35,8 @@
   *Upcoming movies*, *Top rated* and genre filters. Data comes from installed
   metadata providers (e.g. TMDB) through the `providerAccess` capability. The
   plugin needs no API key of its own.
-- **Search**: movies and series with poster and rating hints.
+- **Search**: movies and series with poster and rating hints; filtered empty
+  results offer a clear-search action.
 - **Details**: overview, cast, seasons, ratings, release status and
   recommendations, plus a clear availability badge (`Available` / `Pending` /
   `Approved` / `Rejected` / `Unavailable`).

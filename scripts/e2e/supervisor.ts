@@ -29,8 +29,9 @@ function serverEnv(): NodeJS.ProcessEnv {
 		ROOT_DIR: DATA_DIR,
 		APP_WEB_DIST: WEB_DIST,
 		NODE_ENV: "production",
+		// Shared suites install plugins and run first-run setup without a token;
+		// server rate limits stay at their defaults (19-auth-abuse tests them).
 		SETUP_TOKEN_ENABLED: "false",
-		REELVAULT_AUTH_RATE_LIMIT_ENABLED: "false",
 	};
 }
 

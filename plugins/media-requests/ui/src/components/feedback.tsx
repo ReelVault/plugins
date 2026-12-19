@@ -4,8 +4,22 @@ export function Spinner() {
 	return <span className="rv-spinner" aria-hidden="true" />;
 }
 
-export function EmptyState({ text }: { text: string }) {
-	return <p className="rv-empty">{text}</p>;
+export interface EmptyStateAction {
+	label: string;
+	onClick: () => void;
+}
+
+export function EmptyState({ text, action }: { text: string; action?: EmptyStateAction }) {
+	return (
+		<div className="rv-empty">
+			<p>{text}</p>
+			{action ? (
+				<button type="button" className="rv-button rv-button--outline" onClick={action.onClick}>
+					{action.label}
+				</button>
+			) : null}
+		</div>
+	);
 }
 
 export function ErrorState({ text, retryLabel, onRetry }: { text: string; retryLabel: string; onRetry: () => void }) {

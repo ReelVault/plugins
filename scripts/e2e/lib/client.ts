@@ -63,16 +63,18 @@ export class PluginApi {
 
 export class Api {
 	private readonly cookie?: string;
+	private readonly baseUrl: string;
 
-	constructor(cookie?: string) {
+	constructor(cookie?: string, baseUrl = DEFAULT_ORIGIN) {
 		this.cookie = cookie;
+		this.baseUrl = baseUrl;
 	}
 
 	withCookie(cookie: string): Api {
-		return new Api(cookie);
+		return new Api(cookie, this.baseUrl);
 	}
 
-	async login(email: string, password: string, baseUrl = DEFAULT_ORIGIN): Promise<string> {
+	async login(email: string, password: string, baseUrl = this.baseUrl): Promise<string> {
 		let response = await this.req<{ retryAfterSeconds?: number }>("POST", "/v1/auth/login", {
 			body: { email, password },
 			headers: { origin: baseUrl },
@@ -97,7 +99,7 @@ export class Api {
 	}
 
 	async req<T>(method: string, path: string, options: RequestOptions = {}): Promise<ApiResponse<T>> {
-		const url = new URL(path, DEFAULT_ORIGIN);
+		const url = new URL(path, this.baseUrl);
 		for (const [key, value] of Object.entries(options.query ?? {})) {
 			if (value !== undefined) url.searchParams.set(key, String(value));
 		}
