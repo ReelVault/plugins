@@ -1,0 +1,2 @@
+plugins/tmdb/src/provider.test.ts:generic-api-key:7
+scripts/e2e/10-tmdb.ts:generic-api-key:82

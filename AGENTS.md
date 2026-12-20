@@ -14,7 +14,7 @@ bun run bump-plugin <dir> <version> [--write]   # one plugin's version in every 
 bun run bump-sdk <version> [--write]            # the SDK pin in every official plugin (then bun install per dir)
 bun run check-catalog-freshness   # warns when a plugin version is not the committed dist catalog version
 bun run build-catalog   # zip every plugin + write dist/reelvault-catalog.json (WRITE-heavy; Tier 3 only)
-bun run test            # bun test scripts/ plugins/ test-plugins/  (catalog/checker, official-plugin and test-plugin suites; accepts a file: bun test scripts/<file>.test.ts)
+bun run test            # bun test --isolate scripts/ plugins/ test-plugins/  (catalog/checker, official-plugin and test-plugin suites; accepts a file: bun test scripts/<file>.test.ts)
 bun run lint            # biome check . && oxlint --type-aware (read-only)
 bun run lint:fix        # biome check --write . (scope it: bunx biome check --write <files>)
 bun run check-types     # tsc for this repo AND every plugins/*/tsconfig.json (+ ui) — whole-repo by design

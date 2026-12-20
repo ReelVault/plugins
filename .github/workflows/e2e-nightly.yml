@@ -31,14 +31,14 @@ jobs:
       # The harness expects the workspace layout: plugins/ next to reelvault/
       # and website/ (see scripts/e2e/lib/state.ts WORKSPACE_ROOT).
       - name: Check out plugins
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: workspace/plugins
           filter: blob:none
           persist-credentials: false
 
       - name: Check out server
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ReelVault/reelvault
           path: workspace/reelvault
@@ -46,7 +46,7 @@ jobs:
           persist-credentials: false
 
       - name: Check out website
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ReelVault/website
           path: workspace/website
@@ -54,12 +54,12 @@ jobs:
           persist-credentials: false
 
       - name: Set up Bun
-        uses: oven-sh/setup-bun@v2
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: workspace/plugins/package.json
 
       - name: Cache node_modules
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             workspace/plugins/node_modules
@@ -115,7 +115,7 @@ jobs:
 
       - name: Upload E2E reports and artifacts
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: plugins-e2e-reports
           path: e2e-artifacts/
