@@ -1,0 +1,84 @@
+{
+	"id": "halloween",
+	"name": {
+		"pl": "Halloween",
+		"en": "Halloween"
+	},
+	"from": "10-01",
+	"to": "11-01",
+	"decorations": [
+		{
+			"kind": "image",
+			"anchor": "hero",
+			"asset": "./events/halloween/moon.svg",
+			"placement": "top-end",
+			"width": 260,
+			"height": 240,
+			"offsetX": -18,
+			"offsetY": 72
+		},
+		{
+			"kind": "image",
+			"anchor": "hero",
+			"asset": "./events/halloween/branch.svg",
+			"placement": "top-start",
+			"width": 280,
+			"height": 140,
+			"offsetX": -8,
+			"offsetY": 48
+		},
+		{
+			"kind": "image",
+			"anchor": "hero",
+			"asset": "./events/halloween/fog.svg",
+			"placement": "bottom",
+			"width": 320,
+			"height": 84,
+			"repeat": true
+		},
+		{
+			"kind": "image",
+			"anchor": "card",
+			"asset": "./events/halloween/corner-web.svg",
+			"placement": "top-start",
+			"width": 48,
+			"height": 48
+		},
+		{
+			"kind": "image",
+			"anchor": "section-heading",
+			"asset": "./events/halloween/ghost.svg",
+			"placement": "top-end",
+			"width": 24,
+			"height": 28,
+			"offsetX": 20,
+			"offsetY": -8
+		},
+		{
+			"kind": "image",
+			"anchor": "sidebar",
+			"asset": "./events/halloween/spider.svg",
+			"placement": "top-end",
+			"width": 60,
+			"height": 140,
+			"offsetX": -4
+		},
+		{
+			"kind": "image",
+			"anchor": "footer",
+			"asset": "./events/halloween/graveyard.svg",
+			"placement": "bottom",
+			"width": 380,
+			"height": 104,
+			"repeat": true
+		},
+		{
+			"kind": "particles",
+			"anchor": "page",
+			"asset": "./events/halloween/bat.svg",
+			"count": 24,
+			"size": 14,
+			"setting": "fallingBats"
+		}
+	]
+}

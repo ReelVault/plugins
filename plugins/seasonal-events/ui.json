@@ -2,5 +2,6 @@
 	"name": "Seasonal events",
 	"version": "1.0.0",
 	"defaultLocale": "pl",
-	"seasonalEventFiles": ["./events/christmas/event.json"]
+	"seasonalEventFiles": ["./events/christmas/event.json", "./events/halloween/event.json"],
+	"seasonalEventOverrideField": "eventOverride"
 }
