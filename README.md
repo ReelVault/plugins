@@ -17,17 +17,17 @@ Plugins are small add-ons for [ReelVault](https://github.com/ReelVault/reelvault
 
 ## Pick what you need
 
-| I want… | Plugin |
-|---|---|
-| 🎬 Posters, descriptions and ratings | [**TMDB**](plugins/tmdb/README.md) (recommended) |
-| ⭐ IMDb data | [**OMDb**](plugins/omdb/README.md) |
-| ⏭️ To skip intros, recaps and credits | [**Community Markers**](plugins/community-markers/README.md) |
-| 📽️ A "Watch trailer" button | [**Trailers**](plugins/trailers/README.md) |
-| 🍿 Trailers before the movie, like at the cinema | [**Cinemamode**](plugins/cinemamode/README.md) |
-| 📥 My family to ask for titles | [**Media Requests**](plugins/media-requests/README.md) |
-| 🐞 My users to report problems | [**Bug Reports**](plugins/bug-reports/README.md) |
-| 🔔 Messages on Discord or Telegram | [**Webhooks**](plugins/webhooks/README.md) |
-| 📣 Every notification sent to my own service | [**Notify Webhook**](plugins/notify-webhook/README.md) |
+| I want…                                          | Plugin                                                       |
+| ------------------------------------------------ | ------------------------------------------------------------ |
+| 🎬 Posters, descriptions and ratings             | [**TMDB**](plugins/tmdb/README.md) (recommended)             |
+| ⭐ IMDb data                                     | [**OMDb**](plugins/omdb/README.md)                           |
+| ⏭️ To skip intros, recaps and credits            | [**Community Markers**](plugins/community-markers/README.md) |
+| 📽️ A "Watch trailer" button                      | [**Trailers**](plugins/trailers/README.md)                   |
+| 🍿 Trailers before the movie, like at the cinema | [**Cinemamode**](plugins/cinemamode/README.md)               |
+| 📥 My family to ask for titles                   | [**Media Requests**](plugins/media-requests/README.md)       |
+| 🐞 My users to report problems                   | [**Bug Reports**](plugins/bug-reports/README.md)             |
+| 🔔 Messages on Discord or Telegram               | [**Webhooks**](plugins/webhooks/README.md)                   |
+| 📣 Every notification sent to my own service     | [**Notify Webhook**](plugins/notify-webhook/README.md)       |
 
 ## Install
 
@@ -54,11 +54,11 @@ To write a plugin, start from the [plugin template](https://github.com/ReelVault
 <details>
 <summary><b>Commands and layout</b></summary>
 
-| Folder | What is inside |
-|---|---|
+| Folder            | What is inside                                                    |
+| ----------------- | ----------------------------------------------------------------- |
 | `plugins/<name>/` | One plugin: `plugin.json`, `index.ts`, `config.ts`, `src/`, `ui/` |
-| `scripts/` | Plugin checker, catalog builder and end-to-end tests |
-| `test-plugins/` | Development fixtures, not in the catalog |
+| `scripts/`        | Plugin checker, catalog builder and end-to-end tests              |
+| `test-plugins/`   | Development fixtures, not in the catalog                          |
 
 ```bash
 bun install

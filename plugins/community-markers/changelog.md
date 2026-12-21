@@ -27,7 +27,7 @@
 - **Administrator decisions** — the admin list has confirm and reject actions and a Hidden status filter. A decision locks the segment against further votes and against deletion by its author.
 - **English and Polish interface** — the interface is translated and follows the host locale. Configuration labels stay in English.
 - **Translated settings** — the setting labels and descriptions are available in English and Polish.
-- **Clearer score settings** — `approvalThreshold` and `rejectionThreshold` are now *Approval score* and *Rejection score*. Their descriptions say the score is upvotes minus downvotes.
+- **Clearer score settings** — `approvalThreshold` and `rejectionThreshold` are now _Approval score_ and _Rejection score_. Their descriptions say the score is upvotes minus downvotes.
 
 ### Fixes
 

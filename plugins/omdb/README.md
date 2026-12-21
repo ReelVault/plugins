@@ -19,10 +19,10 @@
 
 ## Configuration
 
-| Field | Default | What it does |
-|---|---|---|
-| `apiKey` | none (required) | Your OMDb API key |
-| `plot` | `full` | The plot length to fetch: `full` or `short` |
+| Field    | Default         | What it does                                |
+| -------- | --------------- | ------------------------------------------- |
+| `apiKey` | none (required) | Your OMDb API key                           |
+| `plot`   | `full`          | The plot length to fetch: `full` or `short` |
 
 Plugin ID: `org.reelvault.omdb`
 

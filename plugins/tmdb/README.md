@@ -16,13 +16,13 @@
 
 ## Configuration
 
-| Field | Default | What it does |
-|---|---|---|
-| `apiKey` | none (required) | The API key or v4 read access token |
-| `language` | `en-US` | Language for overviews, titles and details, such as `pl-PL`. Collection names use it too |
-| `fallbackLanguage` | `en-US` | Used when a translation is missing |
-| `searchLanguage` | `en-US` | Language for searches. `en-US` matches English release names best |
-| `cacheHours` | `12` | How long TMDB collection data is cached for the collection gaps page: 0–168 hours, `0` disables the cache |
+| Field              | Default         | What it does                                                                                              |
+| ------------------ | --------------- | --------------------------------------------------------------------------------------------------------- |
+| `apiKey`           | none (required) | The API key or v4 read access token                                                                       |
+| `language`         | `en-US`         | Language for overviews, titles and details, such as `pl-PL`. Collection names use it too                  |
+| `fallbackLanguage` | `en-US`         | Used when a translation is missing                                                                        |
+| `searchLanguage`   | `en-US`         | Language for searches. `en-US` matches English release names best                                         |
+| `cacheHours`       | `12`            | How long TMDB collection data is cached for the collection gaps page: 0–168 hours, `0` disables the cache |
 
 Use language codes such as `en-US`, `pl-PL`, `pt-BR` or `de`.
 

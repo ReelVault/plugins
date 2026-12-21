@@ -26,12 +26,12 @@ bunx oxlint --type-aware <files>   # scoped oxlint
 
 Classify **your** changes (`git status --porcelain`); unrelated WIP is not yours.
 
-| Tier | Diff | Run |
-| --- | --- | --- |
-| 0 Docs only | a plugin `README.md`/`changelog.md`, this guide, comments | Nothing. No check-plugin/test/types/build-catalog. Verify any link/path/command name you touched exists. |
-| 1 Isolated | one plugin's source + its test, or one `scripts/*.test.ts` subject | that plugin's tests (`bun test <file>` — co-located `*.test.ts` under `plugins/<id>/src/`, or the owning `scripts/<subject>.test.ts`; find with `rg -l <subject> scripts plugins`) + `bun run check-plugin --dir plugins/<id>` + scoped biome/oxlint on changed files |
-| 2 Behavior | a plugin operation (route/event/job/UI) or a shared checker/catalog script | Tier 1 + `bun run check-types` if types or shared scripts changed + full `bun run test` if `scripts/` (non-e2e), `plugins/` or `test-plugins/` changed |
-| 3 Release/shared | version bump, `plugin.json`/`ui.json` surface, deps/lockfile, `build-catalog`, checker rules, SDK bump | Tier 2 + `bun run build-catalog` + full `bun run test` + `bun run lint` + `bun run deadcode`. e2e (`scripts/e2e/`) only when the task names it — it needs a running stack. |
+| Tier             | Diff                                                                                                   | Run                                                                                                                                                                                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0 Docs only      | a plugin `README.md`/`changelog.md`, this guide, comments                                              | Nothing. No check-plugin/test/types/build-catalog. Verify any link/path/command name you touched exists.                                                                                                                                                              |
+| 1 Isolated       | one plugin's source + its test, or one `scripts/*.test.ts` subject                                     | that plugin's tests (`bun test <file>` — co-located `*.test.ts` under `plugins/<id>/src/`, or the owning `scripts/<subject>.test.ts`; find with `rg -l <subject> scripts plugins`) + `bun run check-plugin --dir plugins/<id>` + scoped biome/oxlint on changed files |
+| 2 Behavior       | a plugin operation (route/event/job/UI) or a shared checker/catalog script                             | Tier 1 + `bun run check-types` if types or shared scripts changed + full `bun run test` if `scripts/` (non-e2e), `plugins/` or `test-plugins/` changed                                                                                                                |
+| 3 Release/shared | version bump, `plugin.json`/`ui.json` surface, deps/lockfile, `build-catalog`, checker rules, SDK bump | Tier 2 + `bun run build-catalog` + full `bun run test` + `bun run lint` + `bun run deadcode`. e2e (`scripts/e2e/`) only when the task names it — it needs a running stack.                                                                                            |
 
 Rules:
 

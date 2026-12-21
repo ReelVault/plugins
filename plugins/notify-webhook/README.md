@@ -15,12 +15,12 @@
 
 ## Configuration
 
-| Field | Default | What it does |
-|---|---|---|
-| `webhookUrl` | empty | The endpoint. Matching notifications are `POST`ed as JSON to this URL |
-| `authorizationHeader` | empty | Sent as the `Authorization` header, if set |
-| `notifyNewEpisodes` | on | Send new-episode notifications |
-| `notifySystem` | on | Send everything else: system and plugin notifications |
+| Field                 | Default | What it does                                                          |
+| --------------------- | ------- | --------------------------------------------------------------------- |
+| `webhookUrl`          | empty   | The endpoint. Matching notifications are `POST`ed as JSON to this URL |
+| `authorizationHeader` | empty   | Sent as the `Authorization` header, if set                            |
+| `notifyNewEpisodes`   | on      | Send new-episode notifications                                        |
+| `notifySystem`        | on      | Send everything else: system and plugin notifications                 |
 
 If an endpoint does not answer within 10 seconds, ReelVault skips it and logs a warning; other notification channels are still delivered.
 

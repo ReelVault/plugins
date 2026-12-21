@@ -40,13 +40,13 @@ There are no public routes and no server changes. The plugin cannot reach arbitr
 Every room send uses the platform realtime type `plugin:org.reelvault.test.watch-together:room` with payload
 `{ roomId, type, data }`. `data` is one of:
 
-| `type`   | `data`                                                                                       |
-| -------- | -------------------------------------------------------------------------------------------- |
-| `state`  | room summary: `position`, `playing`, `rate`, `updatedAt`, `tolerance`, `hostUserId`, counts   |
-| `chat`   | `{ roomId, message: { id, userId, text, at } }`                                              |
-| `ready`  | `{ roomId, userId, ready, allReady }`                                                        |
-| `member` | `{ roomId, action: create\|join\|leave\|promote\|transfer, userId, hostUserId, members }`     |
-| `closed` | `{ roomId, reason: empty\|expired\|plugin_disabled }`                                        |
+| `type`   | `data`                                                                                      |
+| -------- | ------------------------------------------------------------------------------------------- |
+| `state`  | room summary: `position`, `playing`, `rate`, `updatedAt`, `tolerance`, `hostUserId`, counts |
+| `chat`   | `{ roomId, message: { id, userId, text, at } }`                                             |
+| `ready`  | `{ roomId, userId, ready, allReady }`                                                       |
+| `member` | `{ roomId, action: create\|join\|leave\|promote\|transfer, userId, hostUserId, members }`   |
+| `closed` | `{ roomId, reason: empty\|expired\|plugin_disabled }`                                       |
 
 The footer uses the same position formula as the backend sync helpers: `position + max(0, now - updatedAt) / 1000 * rate` while playing.
 

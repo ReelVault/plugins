@@ -15,11 +15,11 @@
 
 ## Configuration
 
-| Field | Default | What it does |
-|---|---|---|
-| `notifyAdminsOnReport` | on | Notify administrators about new reports |
-| `maxActiveReportsPerUser` | `20` | Open reports one user may have |
-| `retentionDays` | `90` | How long closed reports are kept |
+| Field                     | Default | What it does                            |
+| ------------------------- | ------- | --------------------------------------- |
+| `notifyAdminsOnReport`    | on      | Notify administrators about new reports |
+| `maxActiveReportsPerUser` | `20`    | Open reports one user may have          |
+| `retentionDays`           | `90`    | How long closed reports are kept        |
 
 <details>
 <summary><b>Technical details</b></summary>

@@ -13,10 +13,12 @@ servers. Do not add v2 fields to this fixture while that work is in flight.
 ## Install in a dev server
 
 1. Copy or symlink this directory into the server's plugins directory:
+
    ```bash
    ln -s /path/to/ReelVault/plugins/test-plugins/plugin-probe \
      /path/to/ReelVault/reelvault/plugins/org.reelvault.test.plugin-probe
    ```
+
    A plain copy works too. There is no build step: `index.ts` is the backend
    entry and `ui.json` is schema-only (no custom element bundle).
 2. Reload plugins: `POST /v1/admin/plugins/bulk-reload`, or restart the dev server.
@@ -33,20 +35,20 @@ and declare an access level explicitly (the host refuses routes without
 one). They require an authenticated user, except `POST /webhook`, which is
 `access: "public"` and instead requires a valid HMAC signature.
 
-| Method | Path | Description |
-|---|---|---|
-| `GET` | `/status` | Summary of every registration, plus which optional namespaces exist. |
-| `POST` | `/echo` | Returns the parsed request body unchanged. |
-| `GET` | `/storage` | Validated read of the probe counter (`readStored`). |
-| `POST` | `/storage` | Atomic increment of the probe counter (`updateStored`); optional `label`. |
-| `POST` | `/notify` | Creates an in-app notification for the calling user; optional `message`. |
-| `POST` | `/markers` | Writes one safe `chapter` marker for `mediaFileId`; optional `startSeconds`/`endSeconds` (defaults 5/10). |
-| `POST` | `/realtime` | Sends a `plugin-probe.ping` event to the calling user and profile; optional `broadcast: true`. |
-| `POST` | `/room` | Joins the fixed `plugin-probe.room` room (capability `realtimeRooms`), sends a `presence.ping` room message and returns the presence snapshot; optional `message`. |
-| `GET` | `/room` | Lists open probe rooms and the current presence snapshot without joining. |
-| `POST` | `/room/leave` | Removes the calling user from the probe room and returns the remaining snapshot. |
-| `POST` | `/webhook` | Public inbound webhook (capability `httpPublicRoute`): verifies `x-webhook-timestamp`/`x-webhook-signature` (`sha256=` HMAC-SHA256 over `<unix-seconds>.<raw body>` using the timestamp header value, fixture secret exported as `PROBE_WEBHOOK_SECRET`) via `createWebhookVerifier`; `401` with the verifier code as `reason` on failure/replay. |
-| `POST` | `/job` | Enqueues the probe job; optional `message`. |
+| Method | Path          | Description                                                                                                                                                                                                                                                                                                                                       |
+| ------ | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/status`     | Summary of every registration, plus which optional namespaces exist.                                                                                                                                                                                                                                                                              |
+| `POST` | `/echo`       | Returns the parsed request body unchanged.                                                                                                                                                                                                                                                                                                        |
+| `GET`  | `/storage`    | Validated read of the probe counter (`readStored`).                                                                                                                                                                                                                                                                                               |
+| `POST` | `/storage`    | Atomic increment of the probe counter (`updateStored`); optional `label`.                                                                                                                                                                                                                                                                         |
+| `POST` | `/notify`     | Creates an in-app notification for the calling user; optional `message`.                                                                                                                                                                                                                                                                          |
+| `POST` | `/markers`    | Writes one safe `chapter` marker for `mediaFileId`; optional `startSeconds`/`endSeconds` (defaults 5/10).                                                                                                                                                                                                                                         |
+| `POST` | `/realtime`   | Sends a `plugin-probe.ping` event to the calling user and profile; optional `broadcast: true`.                                                                                                                                                                                                                                                    |
+| `POST` | `/room`       | Joins the fixed `plugin-probe.room` room (capability `realtimeRooms`), sends a `presence.ping` room message and returns the presence snapshot; optional `message`.                                                                                                                                                                                |
+| `GET`  | `/room`       | Lists open probe rooms and the current presence snapshot without joining.                                                                                                                                                                                                                                                                         |
+| `POST` | `/room/leave` | Removes the calling user from the probe room and returns the remaining snapshot.                                                                                                                                                                                                                                                                  |
+| `POST` | `/webhook`    | Public inbound webhook (capability `httpPublicRoute`): verifies `x-webhook-timestamp`/`x-webhook-signature` (`sha256=` HMAC-SHA256 over `<unix-seconds>.<raw body>` using the timestamp header value, fixture secret exported as `PROBE_WEBHOOK_SECRET`) via `createWebhookVerifier`; `401` with the verifier code as `reason` on failure/replay. |
+| `POST` | `/job`        | Enqueues the probe job; optional `message`.                                                                                                                                                                                                                                                                                                       |
 
 A scheduled tick job is registered at setup via `host.jobs.register` with a
 one-hour interval trigger (server-owned id); it only writes a log line.

@@ -16,12 +16,12 @@
 
 ## Configuration
 
-| Option | Default | Meaning |
-| --- | --- | --- |
-| `autoApprove` | `false` | New segments go live for everyone immediately. When off, a new segment stays pending until other users' votes reach the approval score. |
-| `approvalThreshold` | `1` | Net score (upvotes minus downvotes) a segment needs to be approved in manual mode. The submitter's own vote does not count. |
-| `rejectionThreshold` | `-2` | Net score (negative) at which a segment is rejected. |
-| `downvotesToHide` | `2` | Downvotes at which a segment is hidden until an administrator decides. |
+| Option               | Default | Meaning                                                                                                                                 |
+| -------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `autoApprove`        | `false` | New segments go live for everyone immediately. When off, a new segment stays pending until other users' votes reach the approval score. |
+| `approvalThreshold`  | `1`     | Net score (upvotes minus downvotes) a segment needs to be approved in manual mode. The submitter's own vote does not count.             |
+| `rejectionThreshold` | `-2`    | Net score (negative) at which a segment is rejected.                                                                                    |
+| `downvotesToHide`    | `2`     | Downvotes at which a segment is hidden until an administrator decides.                                                                  |
 
 <details>
 <summary><b>How voting and moderation work</b></summary>

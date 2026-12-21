@@ -14,10 +14,12 @@ calls can be made against the in-memory test host and a dev server.
 ## Install and approve in a dev server
 
 1. Copy or symlink this directory into the server's plugins directory:
+
    ```bash
    ln -s /path/to/ReelVault/plugins/test-plugins/kitchen-sink \
      /path/to/ReelVault/reelvault/plugins/org.reelvault.test.kitchen-sink
    ```
+
    There is no build step: `index.ts` is the backend entry and `ui.json` is
    schema-only (no custom-element bundle).
 2. Reload plugins: `POST /v1/admin/plugins/bulk-reload`, or restart the dev server.
@@ -34,12 +36,12 @@ calls can be made against the in-memory test host and a dev server.
 
 All fields have safe defaults:
 
-| Field | Default | Purpose |
-|---|---|---|
-| `verbose` | `true` | Log full event payloads and route inputs instead of just ids. |
-| `label` | `kitchen-sink` | Reported by `/status` and in lifecycle logs. |
-| `webhookSecret` | empty | When set, `/raw` requires a valid HMAC signature over the raw body. |
-| `enqueueOnReady` | `false` | Enqueue the harmless probe job when `media.file.ready` fires. |
+| Field            | Default        | Purpose                                                             |
+| ---------------- | -------------- | ------------------------------------------------------------------- |
+| `verbose`        | `true`         | Log full event payloads and route inputs instead of just ids.       |
+| `label`          | `kitchen-sink` | Reported by `/status` and in lifecycle logs.                        |
+| `webhookSecret`  | empty          | When set, `/raw` requires a valid HMAC signature over the raw body. |
+| `enqueueOnReady` | `false`        | Enqueue the harmless probe job when `media.file.ready` fires.       |
 
 ## Route table
 
@@ -48,33 +50,33 @@ Authenticated routes are mounted under
 `access` explicitly (`"user"`, `"admin"` or `"public"`) — the host refuses
 to load a route without a declared level.
 
-| Method | Path | Access | What it proves |
-|---|---|---|---|
-| `GET` | `/status` | user | Registration summary: events, routes, providers, jobs, task, operations, playback and webhook mode, plus the resolved `probeService` (`ping` and `startedAt`). |
-| `GET` | `/admin` | admin | Admin-only route authorization; rejects a non-admin caller. |
-| `POST` | `/echo` | user | TypeBox JSON body parsing and returning the parsed body unchanged. |
-| `POST` | `/raw` | public | Exact `rawBody` echo + SHA-256 hash, and optional HMAC webhook verification via `createWebhookVerifier`. |
-| `GET` | `/sse` | user | `sse()` streaming: three JSON data frames, then the stream closes. |
-| `GET` | `/storage` | user | Validated read (`readStored`) of one plugin-owned KV key. |
-| `POST` | `/storage` | user | Atomic increment (`updateStored`) with optional `label`/`updatedAt`. |
-| `POST` | `/blob` | user | Small blob write to plugin-owned storage. |
-| `GET` | `/blob` | user | Blob read-back and UTF-8 decode. |
-| `POST` | `/markers` | user | One safe `chapter` marker for an explicit `mediaFileId`; rejects an inverted range. |
-| `POST` | `/notify` | user | Notification attribution to the calling user/profile. |
-| `GET` | `/artifacts` | user | Artifact listing through the host's artifact store. |
-| `POST` | `/artifact` | user | Tiny JSON artifact write (`kind: "preview"`, `application/json`). |
-| `POST` | `/job` | user | Job enqueue with a dedupe key. |
-| `GET` | `/room` | user | Idempotent room open and member listing with presence. |
-| `POST` | `/room/join` | user | Room membership add, scoped to the caller's supplied user id. |
-| `POST` | `/room/send` | user | One message on the fixed `plugin:<pluginId>:room` event to current members. |
-| `POST` | `/access` | user | Calls the registered abstaining policy for a synthesized playback context. |
-| `POST` | `/playback` | user | Calls the installed allow-only authorization hook for the caller's session. |
-| `GET` | `/metadata` | user | Read-only title lookup through `host.metadata.get`. |
-| `GET` | `/revision` | user | Source-revision fingerprint through `host.media.getRevision`. |
-| `GET` | `/frame` | user | Small frame extraction through `host.ffmpeg.extractFrame` (webp or jpeg). |
-| `GET` | `/analyzer` | user | Registered analyzer info plus a fixture `analyze()` result. |
-| `GET` | `/search` | user | One fixture item for the UI `searchProvider` endpoint. |
-| `GET` | `/pre-roll` | user | Empty entries array for the UI `playbackPreRoll` endpoint. |
+| Method | Path         | Access | What it proves                                                                                                                                                 |
+| ------ | ------------ | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`  | `/status`    | user   | Registration summary: events, routes, providers, jobs, task, operations, playback and webhook mode, plus the resolved `probeService` (`ping` and `startedAt`). |
+| `GET`  | `/admin`     | admin  | Admin-only route authorization; rejects a non-admin caller.                                                                                                    |
+| `POST` | `/echo`      | user   | TypeBox JSON body parsing and returning the parsed body unchanged.                                                                                             |
+| `POST` | `/raw`       | public | Exact `rawBody` echo + SHA-256 hash, and optional HMAC webhook verification via `createWebhookVerifier`.                                                       |
+| `GET`  | `/sse`       | user   | `sse()` streaming: three JSON data frames, then the stream closes.                                                                                             |
+| `GET`  | `/storage`   | user   | Validated read (`readStored`) of one plugin-owned KV key.                                                                                                      |
+| `POST` | `/storage`   | user   | Atomic increment (`updateStored`) with optional `label`/`updatedAt`.                                                                                           |
+| `POST` | `/blob`      | user   | Small blob write to plugin-owned storage.                                                                                                                      |
+| `GET`  | `/blob`      | user   | Blob read-back and UTF-8 decode.                                                                                                                               |
+| `POST` | `/markers`   | user   | One safe `chapter` marker for an explicit `mediaFileId`; rejects an inverted range.                                                                            |
+| `POST` | `/notify`    | user   | Notification attribution to the calling user/profile.                                                                                                          |
+| `GET`  | `/artifacts` | user   | Artifact listing through the host's artifact store.                                                                                                            |
+| `POST` | `/artifact`  | user   | Tiny JSON artifact write (`kind: "preview"`, `application/json`).                                                                                              |
+| `POST` | `/job`       | user   | Job enqueue with a dedupe key.                                                                                                                                 |
+| `GET`  | `/room`      | user   | Idempotent room open and member listing with presence.                                                                                                         |
+| `POST` | `/room/join` | user   | Room membership add, scoped to the caller's supplied user id.                                                                                                  |
+| `POST` | `/room/send` | user   | One message on the fixed `plugin:<pluginId>:room` event to current members.                                                                                    |
+| `POST` | `/access`    | user   | Calls the registered abstaining policy for a synthesized playback context.                                                                                     |
+| `POST` | `/playback`  | user   | Calls the installed allow-only authorization hook for the caller's session.                                                                                    |
+| `GET`  | `/metadata`  | user   | Read-only title lookup through `host.metadata.get`.                                                                                                            |
+| `GET`  | `/revision`  | user   | Source-revision fingerprint through `host.media.getRevision`.                                                                                                  |
+| `GET`  | `/frame`     | user   | Small frame extraction through `host.ffmpeg.extractFrame` (webp or jpeg).                                                                                      |
+| `GET`  | `/analyzer`  | user   | Registered analyzer info plus a fixture `analyze()` result.                                                                                                    |
+| `GET`  | `/search`    | user   | One fixture item for the UI `searchProvider` endpoint.                                                                                                         |
+| `GET`  | `/pre-roll`  | user   | Empty entries array for the UI `playbackPreRoll` endpoint.                                                                                                     |
 
 ## Extension points registered at setup
 

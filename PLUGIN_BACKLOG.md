@@ -16,36 +16,36 @@
 
 ## Priority legend
 
-| Priority | Meaning |
-|---|---|
-| **P0** | In 1.4.0 as proof plugins. |
-| **P1** | Strong demand; build after the platform primitives land. |
-| **P2** | Valuable but depends on a missing primitive or a larger design. |
-| **P3** | Nice to have; no current plan. |
+| Priority | Meaning                                                         |
+| -------- | --------------------------------------------------------------- |
+| **P0**   | In 1.4.0 as proof plugins.                                      |
+| **P1**   | Strong demand; build after the platform primitives land.        |
+| **P2**   | Valuable but depends on a missing primitive or a larger design. |
+| **P3**   | Nice to have; no current plan.                                  |
 
 ## Summary
 
-| # | Plugin | Priority | Primary demand | Required extension points |
-|---|---|---|---|---|
-| 1 | Watch Together Plus | **P0** | Social viewing, invites, chat, ready state | rooms, presence, player control, UI slots, notifications |
-| 2 | Intro/Outro Skip | **P0** | Segment skipping, intro/credits detection | ffmpeg, mediaRead, markers, jobs, events |
-| 3 | Notify Hub | P1 | Multi-channel notifications and templates | notificationChannel, events, templates |
-| 4 | Trakt/Simkl/MAL Scrobbler | P1 | Watch-state and rating sync | events, metadataWrite, httpFetch |
-| 5 | Subtitle AI | P1 | Subtitle search, generation, translation | subtitleProvider, jobs, ffmpeg, artifacts |
-| 6 | Anime/Regional Metadata | P1 | Anime and regional metadata gaps | metadataProvider, metadataWrite |
-| 7 | Smart Collections & Playlists | P1 | Rule-based collections and playlists | metadataRead, query DSL, collection write, jobs |
-| 8 | Auth Pack | P1 | OIDC/SAML/Passkey/QR login | authProvider flows, user hooks |
-| 9 | Requests Bridge | P1 | Request/approval workflow | routes, storage, jobs, notifications, external IDs |
-| 10 | Watch Analytics | P1 | Playback stats and dashboards | historyRead, events, UI, jobs |
-| 11 | Home Assistant Bridge | P1 | Automation and presence | events, public webhooks, httpFetch |
-| 12 | Stream Limits & Parental Controls | P1 | Concurrency, time limits, content rules | playbackAuthorize, playback.decide, accessPolicy |
-| 13 | Share Links | P1 | Temporary read-only links | public routes, tokens, storage, rate limits |
-| 14 | Bulk Editor / Media Cleaner | P1 | Batch tags, dedupe, cleanup | metadataWrite bulk, mediaWrite, jobs |
-| 15 | Transcode Profiles / Pre-transcoding | P2 | Quality ladders and offline prep | playback.decide, transcode.args, jobs |
-| 16 | Custom CSS / Themes | P2 | Branding and layout | UI slots, CSP, theme tokens |
-| 17 | Calendar / Upcoming | P2 | Release calendar and digests | metadataRead, jobs, notifications, UI |
-| 18 | JustWatch Availability | P2 | Streaming availability badges | metadataProvider, httpFetch, UI |
-| 19 | Fanart.tv Artwork Provider | P2 | Community logos, backdrops, and art for titles TMDB lacks | metadataProvider (getImages), SDK linking method, logo image type |
+| #   | Plugin                               | Priority | Primary demand                                            | Required extension points                                         |
+| --- | ------------------------------------ | -------- | --------------------------------------------------------- | ----------------------------------------------------------------- |
+| 1   | Watch Together Plus                  | **P0**   | Social viewing, invites, chat, ready state                | rooms, presence, player control, UI slots, notifications          |
+| 2   | Intro/Outro Skip                     | **P0**   | Segment skipping, intro/credits detection                 | ffmpeg, mediaRead, markers, jobs, events                          |
+| 3   | Notify Hub                           | P1       | Multi-channel notifications and templates                 | notificationChannel, events, templates                            |
+| 4   | Trakt/Simkl/MAL Scrobbler            | P1       | Watch-state and rating sync                               | events, metadataWrite, httpFetch                                  |
+| 5   | Subtitle AI                          | P1       | Subtitle search, generation, translation                  | subtitleProvider, jobs, ffmpeg, artifacts                         |
+| 6   | Anime/Regional Metadata              | P1       | Anime and regional metadata gaps                          | metadataProvider, metadataWrite                                   |
+| 7   | Smart Collections & Playlists        | P1       | Rule-based collections and playlists                      | metadataRead, query DSL, collection write, jobs                   |
+| 8   | Auth Pack                            | P1       | OIDC/SAML/Passkey/QR login                                | authProvider flows, user hooks                                    |
+| 9   | Requests Bridge                      | P1       | Request/approval workflow                                 | routes, storage, jobs, notifications, external IDs                |
+| 10  | Watch Analytics                      | P1       | Playback stats and dashboards                             | historyRead, events, UI, jobs                                     |
+| 11  | Home Assistant Bridge                | P1       | Automation and presence                                   | events, public webhooks, httpFetch                                |
+| 12  | Stream Limits & Parental Controls    | P1       | Concurrency, time limits, content rules                   | playbackAuthorize, playback.decide, accessPolicy                  |
+| 13  | Share Links                          | P1       | Temporary read-only links                                 | public routes, tokens, storage, rate limits                       |
+| 14  | Bulk Editor / Media Cleaner          | P1       | Batch tags, dedupe, cleanup                               | metadataWrite bulk, mediaWrite, jobs                              |
+| 15  | Transcode Profiles / Pre-transcoding | P2       | Quality ladders and offline prep                          | playback.decide, transcode.args, jobs                             |
+| 16  | Custom CSS / Themes                  | P2       | Branding and layout                                       | UI slots, CSP, theme tokens                                       |
+| 17  | Calendar / Upcoming                  | P2       | Release calendar and digests                              | metadataRead, jobs, notifications, UI                             |
+| 18  | JustWatch Availability               | P2       | Streaming availability badges                             | metadataProvider, httpFetch, UI                                   |
+| 19  | Fanart.tv Artwork Provider           | P2       | Community logos, backdrops, and art for titles TMDB lacks | metadataProvider (getImages), SDK linking method, logo image type |
 
 ---
 
