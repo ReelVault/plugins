@@ -102,3 +102,17 @@ narrowest capability + permission reason, host-only APIs):
 Consumes `@reelvault/sdk` as a devDependency per plugin. An SDK contract change
 lands in `../sdk/` first, is published by a human, then bumped here per plugin.
 Never copy a sibling repo's `dist/` in by hand.
+
+## Changelog
+
+- **Never log a fix or optimization for functionality added in the same
+  unreleased version.** A `### Fixes`/`### Performance` entry describes only
+  behavior that shipped in the last release tag; if the code it fixes first
+  appeared in the current unreleased version, fold the change into that feature's
+  entry (or drop it). Check against git before writing an entry:
+  `git tag --list 'v*' --sort=-v:refname | head -1`, then
+  `git grep -l '<identifier>' <last-tag>`.
+- Write for a reader who does not know the codebase: one outcome per entry, 1-2
+  short sentences, result first. No implementation history, root causes,
+  benchmark-harness details or intermediate measurements; a performance entry
+  keeps only its headline Before → After numbers.
