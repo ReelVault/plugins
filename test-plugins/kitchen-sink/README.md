@@ -122,7 +122,7 @@ bun test test-plugins/kitchen-sink
 bun scripts/check-plugin.ts --dir test-plugins/kitchen-sink --strict-tests
 bunx biome check test-plugins/kitchen-sink
 bunx oxlint --type-aware test-plugins/kitchen-sink
-bunx tsc -p test-plugins/kitchen-sink/tsconfig.json --noEmit
+bun check --no-script -p test-plugins/kitchen-sink/tsconfig.json
 ```
 
 `index.test.ts` uses `createPluginTestHost({ capabilities: { declared: [...], granted: [...] } })`,

@@ -14,7 +14,7 @@
 		"test": "bun test --isolate scripts/ plugins/ test-plugins/",
 		"lint": "biome check . && oxlint --type-aware",
 		"lint:fix": "biome check --write .",
-		"check-types": "tsc --noEmit && for p in plugins/*/tsconfig.json plugins/*/ui/tsconfig.json test-plugins/*/ui/tsconfig.json; do if [ -f \"$p\" ]; then tsc -p \"$p\" --noEmit || exit 1; fi; done",
+		"check-types": "bun check --no-script && for p in plugins/*/tsconfig.json plugins/*/ui/tsconfig.json test-plugins/*/ui/tsconfig.json; do if [ -f \"$p\" ]; then bun check --no-script -p \"$p\" || exit 1; fi; done",
 		"deadcode": "knip"
 	},
 	"devDependencies": {
