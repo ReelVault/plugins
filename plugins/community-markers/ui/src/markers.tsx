@@ -1,4 +1,5 @@
 import { type ReactNode, type SyntheticEvent, useCallback, useEffect, useState } from "react";
+
 import { detach } from "./detach";
 import { usePluginHost } from "./host-context";
 import { errorText, getMessages, type Messages } from "./messages";

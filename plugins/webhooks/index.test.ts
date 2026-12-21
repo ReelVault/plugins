@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+
 import type { PluginFetch } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
+
 import type { WebhooksConfig } from "./config";
 import plugin from "./index";
 

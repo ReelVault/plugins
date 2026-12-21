@@ -1,7 +1,9 @@
 /** Backend source checks: forbidden globals and host calls without a declared capability. */
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
+
 import { PLUGIN_OPERATION_CAPABILITIES } from "@reelvault/sdk/plugin";
+
 import type { AddDiagnostic } from "./common";
 
 const OPERATION_CAPABILITIES: Readonly<Record<string, string>> = PLUGIN_OPERATION_CAPABILITIES;

@@ -17,11 +17,13 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+
 import { zipSync } from "fflate";
+
 import { bundledEntryPath } from "./bundled-entry";
 import {
-	type ArchivedVersion,
 	archivedMinServerVersion,
+	type ArchivedVersion,
 	buildVersionHistory,
 	type CatalogVersionEntry,
 	extractArchivedVersion,

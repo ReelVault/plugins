@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+
 import { applyBump, formatPlan, parseArgs, planBump, planChangelogChange, rewriteVersionField } from "./bump-plugin";
 
 let dir: string;

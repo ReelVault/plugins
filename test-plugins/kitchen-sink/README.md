@@ -22,6 +22,7 @@ calls can be made against the in-memory test host and a dev server.
 
    There is no build step: `index.ts` is the backend entry and `ui.json` is
    schema-only (no custom-element bundle).
+
 2. Reload plugins: `POST /v1/admin/plugins/bulk-reload`, or restart the dev server.
 3. Read `GET /v1/admin/plugins/org.reelvault.test.kitchen-sink/grant`, then
    approve it with
@@ -120,8 +121,8 @@ to load a route without a declared level.
 ```bash
 bun test test-plugins/kitchen-sink
 bun scripts/check-plugin.ts --dir test-plugins/kitchen-sink --strict-tests
-bunx biome check test-plugins/kitchen-sink
-bunx oxlint --type-aware test-plugins/kitchen-sink
+bun fmt --no-script test-plugins/kitchen-sink
+bun lint --no-script test-plugins/kitchen-sink
 bun check --no-script -p test-plugins/kitchen-sink/tsconfig.json
 ```
 

@@ -1,6 +1,8 @@
 import { describe, expect, spyOn, test } from "bun:test";
+
 import type { OutgoingNotification } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
+
 import type { NotifyWebhookConfig } from "./config";
 import plugin from "./index";
 

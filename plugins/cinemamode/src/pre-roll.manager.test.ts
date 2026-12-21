@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+
 import type { MetadataItem } from "@reelvault/sdk/common";
 import type { PluginFetch, ProviderDiscoveryResult, ProviderSearchResult } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
+
 import type { CinemamodeConfig } from "../config";
 import plugin from "../index";
 import { PreRollManager } from "./pre-roll.manager";

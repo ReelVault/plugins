@@ -1,4 +1,5 @@
 import type { PluginHost, PluginStorage } from "@reelvault/sdk/plugin";
+
 import type { BugReportsConfig } from "../config";
 import type {
 	BugReport,

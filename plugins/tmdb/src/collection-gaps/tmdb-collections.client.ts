@@ -1,4 +1,5 @@
 import type { PluginFetch } from "@reelvault/sdk/plugin";
+
 import type { TmdbCollection, TmdbCollectionPart } from "./collection-gaps.types";
 
 const TMDB_API_BASE = "https://api.themoviedb.org/3";

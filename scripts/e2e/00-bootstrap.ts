@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+
 import { Api, expectWait, extractData, waitForHealth } from "./lib/client";
 import { readCatalogVersion, resolvePluginZip } from "./lib/plugin-zips";
 import { ensure, Suite } from "./lib/report";
@@ -13,13 +14,13 @@ import {
 	ensureDirs,
 	loadKeys,
 	MEDIA_DIR,
-	MOVIES_DIR,
 	type MovieInfo,
+	MOVIES_DIR,
 	PLUGIN_ZIPS,
 	readState,
+	saveKeys,
 	SERIES_DIR,
 	STAGING_DIR,
-	saveKeys,
 	USER_A,
 	USER_B,
 	writeState,

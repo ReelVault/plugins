@@ -1,4 +1,5 @@
 import type { PluginHost } from "@reelvault/sdk/plugin";
+
 import type { WebhooksConfig } from "../config";
 import manifest from "../plugin.json" with { type: "json" };
 import type { WebhookDeliveryLog, WebhookEventName, WebhooksStatusResponse, WebhookTarget, WebhookTestResult } from "../types";

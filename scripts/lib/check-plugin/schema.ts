@@ -5,6 +5,7 @@ import {
 	PLUGIN_SCHEMA_FIELD_INPUTS,
 	PLUGIN_SCHEMA_NODE_TYPES,
 } from "@reelvault/sdk/plugin";
+
 import {
 	type AddDiagnostic,
 	display,

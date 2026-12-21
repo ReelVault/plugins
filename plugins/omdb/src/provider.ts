@@ -8,6 +8,7 @@ import type {
 	ProviderSearchResult,
 	ProviderSeasonResult,
 } from "@reelvault/sdk/plugin";
+
 import type { OmdbConfig } from "../config";
 import manifest from "../plugin.json" with { type: "json" };
 import { isValidImdbId, OMDbApi } from "./omdb";

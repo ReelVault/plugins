@@ -12,20 +12,17 @@
 		"check-plugin": "bun scripts/check-plugin.ts",
 		"build:ui": "bunx tsc -p test-plugins/watch-together/ui/tsconfig.json",
 		"test": "bun test --isolate scripts/ plugins/ test-plugins/",
-		"lint": "biome check . && oxlint --type-aware",
-		"lint:fix": "biome check --write .",
+		"lint": "bun lint",
+		"lint:fix": "bun lint --no-script --fix && bun fmt",
 		"check-types": "bun check --no-script && for p in plugins/*/tsconfig.json plugins/*/ui/tsconfig.json test-plugins/*/ui/tsconfig.json; do if [ -f \"$p\" ]; then bun check --no-script -p \"$p\" || exit 1; fi; done",
 		"deadcode": "knip"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.11",
 		"@types/bun": "^1.5.0",
 		"@types/node": "^26.6.12",
 		"fflate": "^0.8.4",
 		"knip": "^6.57.0",
 		"lefthook": "^2.3.3",
-		"oxlint": "^1.98.0",
-		"oxlint-tsgolint": "^7.1.2000",
 		"playwright-core": "1.66.1",
 		"typescript": "^7.1.2"
 	}

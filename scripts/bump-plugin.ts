@@ -12,6 +12,7 @@
  * Dry-run by default, `--write` applies the plan.
  */
 import { join, resolve } from "node:path";
+
 import { errorMessage, isRecord, isSemver } from "./lib/check-plugin/common";
 
 const USAGE = "Usage: bun scripts/bump-plugin.ts <plugin-dir> <version> [--write]";

@@ -1,5 +1,6 @@
 import { PLUGIN_MAX_STORAGE_KEY_LENGTH } from "@reelvault/sdk/common";
 import type { PluginHost } from "@reelvault/sdk/plugin";
+
 import type { SegmentSubmission, SegmentType } from "../types";
 
 export const MAX_LABEL_LENGTH = 200;

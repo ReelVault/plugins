@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
+
 import type { ReelVaultPlugin } from "@reelvault/sdk/plugin";
 import { readStored } from "@reelvault/sdk/plugin";
 import { createPluginTestHost, type PluginRoomCapture } from "@reelvault/sdk/testing";
+
 import type { WatchTogetherConfig } from "./config";
 import plugin, { RoomStateSchema } from "./index";
 

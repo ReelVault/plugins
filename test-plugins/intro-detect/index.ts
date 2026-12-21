@@ -12,11 +12,12 @@ import {
 	t,
 	updateStored,
 } from "@reelvault/sdk/plugin";
+
 import { config, DEFAULTS, type IntroDetectConfig } from "./config";
 import { CACHE_PREFIX, cacheKeyFor, dedupeKeyFor, isStaleFingerprint, revisionFingerprint, STATUS_KEY } from "./src/cache";
 import {
-	type DetectionResult,
 	dequantizeEnvelope,
+	type DetectionResult,
 	detectSegments,
 	normalizeEnvelope,
 	pcmToEnergyWindows,

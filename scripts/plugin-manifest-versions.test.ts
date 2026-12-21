@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { parseChangelogHeading } from "./lib/check-plugin/changelog";
 
 const PLUGINS_ROOT = join(import.meta.dir, "..", "plugins");

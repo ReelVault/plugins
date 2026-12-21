@@ -24,6 +24,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+
 import {
 	PLUGIN_CAPABILITY_SET,
 	PLUGIN_CSP_DIRECTIVE_SET,

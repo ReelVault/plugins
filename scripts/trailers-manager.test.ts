@@ -1,9 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
+
 import type { MetadataItem } from "@reelvault/sdk/common";
 import type { ProviderMediaType } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
+
 import plugin from "../plugins/trailers/index";
-import { MAX_LOOKUP_ENTRIES, NO_TRAILER_TTL_MS, TrailersManager, toStorageKey } from "../plugins/trailers/src/trailers-manager";
+import { MAX_LOOKUP_ENTRIES, NO_TRAILER_TTL_MS, toStorageKey, TrailersManager } from "../plugins/trailers/src/trailers-manager";
 
 type Config = ConstructorParameters<typeof TrailersManager>[1];
 type Host = Parameters<NonNullable<typeof plugin.setup>>[0];

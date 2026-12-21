@@ -1,12 +1,14 @@
 import { definePluginElement, mountShadow, type PluginUiHost } from "@reelvault/sdk/ui";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+
 import { AdminPage } from "./admin";
 import { DashboardComingSoon } from "./dashboard-section";
 import { DetailView } from "./detail";
 import { DiscoverPage } from "./discover";
 import { PluginHostProvider } from "./host-context";
 import { RequestsPage } from "./requests";
+
 import css from "./styles.css?inline";
 
 function mount(host: PluginUiHost, element: HTMLElement, node: ReactNode): () => void {

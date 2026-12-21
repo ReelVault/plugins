@@ -1,5 +1,6 @@
 import { mkdir, realpath } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative as relativePath, resolve, sep } from "node:path";
+
 import { isArray, isConfinedRelativeEntry, isRecord, nonEmptyString } from "./check-plugin/common";
 
 /** True when `target` resolves inside `root` (both inputs are absolute). */

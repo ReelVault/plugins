@@ -89,8 +89,7 @@ async function main(): Promise<void> {
 		const markers = await admin.get<unknown>("/v1/media-files/markers", { query: { limit: 1000 } });
 		s.expect(markers.status === 200, `markers -> ${markers.status} ${JSON.stringify(markers.body).slice(0, 150)}`);
 		const payload = markers.body as
-			| { data?: Array<{ mediaFileId?: string; type?: string }> }
-			| Array<{ mediaFileId?: string; type?: string }>;
+			{ data?: Array<{ mediaFileId?: string; type?: string }> } | Array<{ mediaFileId?: string; type?: string }>;
 		const list: Array<{ mediaFileId?: string; type?: string }> = Array.isArray(payload) ? payload : (payload.data ?? []);
 		const raw = JSON.stringify(list);
 		s.expect(

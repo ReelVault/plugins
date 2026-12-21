@@ -1,5 +1,6 @@
 import type { Language, TMDB } from "@lorenzopant/tmdb";
 import type { ProviderSearchResult } from "@reelvault/sdk/plugin";
+
 import { type TMDBApi, toLanguage } from "../tmdb";
 
 interface SeriesHit {

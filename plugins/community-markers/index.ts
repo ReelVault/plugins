@@ -1,5 +1,6 @@
 import { PLUGIN_STORAGE_KEY_PATTERN } from "@reelvault/sdk/common";
 import { definePlugin, t } from "@reelvault/sdk/plugin";
+
 import { config } from "./config";
 import { deleteRefusal, isVisibleTo, statusAfterVote, type VoteRules } from "./src/moderation";
 import {

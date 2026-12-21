@@ -8,10 +8,11 @@ import {
 	readStored,
 	route,
 	type Static,
-	type TSchema,
 	t,
+	type TSchema,
 	updateStored,
 } from "@reelvault/sdk/plugin";
+
 import { config, DEFAULTS, type WatchTogetherConfig } from "./config";
 import { clampPosition } from "./src/sync";
 

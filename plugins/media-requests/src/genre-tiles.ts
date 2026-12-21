@@ -1,4 +1,5 @@
 import type { ProviderMediaType } from "@reelvault/sdk/plugin";
+
 import type { GenreTile } from "../types";
 import type { DiscoverService } from "./discover-service";
 

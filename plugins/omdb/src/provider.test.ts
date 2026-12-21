@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+
 import type { MetadataProviderContext, PluginFetch } from "@reelvault/sdk/plugin";
+
 import type { OmdbConfig } from "../config";
 import { OmdbApiError } from "./omdb";
 import { createOmdbProvider } from "./provider";

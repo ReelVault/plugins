@@ -1,4 +1,5 @@
 import type { MetadataAvailability, PluginHost, ProviderMediaType } from "@reelvault/sdk/plugin";
+
 import type { MediaAvailabilityState, MediaRequest } from "../types";
 import type { RequestsManager } from "./requests-manager";
 

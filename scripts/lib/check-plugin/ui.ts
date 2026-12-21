@@ -7,6 +7,7 @@ import {
 	PLUGIN_UI_ID_PATTERN,
 	PLUGIN_UI_PAGE_PATH_PATTERN,
 } from "@reelvault/sdk/plugin";
+
 import {
 	type AddDiagnostic,
 	display,

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import { clampPosition, computeTargetPosition, type PlaybackSyncState, shouldSeek } from "./sync";
 
 const at = (iso: string, overrides: Partial<PlaybackSyncState> = {}): PlaybackSyncState => ({

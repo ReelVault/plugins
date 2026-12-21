@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { fileURLToPath } from "node:url";
+
 import type { MetadataCandidate } from "@reelvault/sdk/common";
 import type {
 	ArtifactCreationCandidate,
@@ -11,6 +12,7 @@ import type {
 } from "@reelvault/sdk/plugin";
 import { PLUGIN_EVENT_NAMES } from "@reelvault/sdk/plugin";
 import { createPluginTestHost, type PluginTestHost, readRouteStream } from "@reelvault/sdk/testing";
+
 import plugin, { DECLARED_CAPABILITIES } from "./index";
 
 const configuredPlugin: ReelVaultPlugin = plugin;

@@ -1,4 +1,5 @@
 import type { MetadataAvailability, PluginHost } from "@reelvault/sdk/plugin";
+
 import type { CachedCollection, CollectionGapsResponse, CollectionPart, PartStatus, TmdbCollectionPart } from "./collection-gaps.types";
 import { isTmdbCollection, TmdbCollectionsClient } from "./tmdb-collections.client";
 

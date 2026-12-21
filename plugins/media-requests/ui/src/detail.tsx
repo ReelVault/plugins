@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+
 import type { MediaAvailabilityState, MediaCard, MediaDetails, MediaSeasonDetails } from "../../types";
 import { createApi } from "./api";
 import { EmptyState, ErrorState, Spinner } from "./components/feedback";

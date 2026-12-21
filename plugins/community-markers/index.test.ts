@@ -1,5 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
+
 import { createPluginTestHost } from "@reelvault/sdk/testing";
+
 import type { CommunityMarkersConfig } from "./config";
 import plugin from "./index";
 import type { Viewer, VoteRules } from "./src/moderation";

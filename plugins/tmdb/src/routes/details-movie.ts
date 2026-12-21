@@ -1,4 +1,5 @@
 import type { ProviderMetadataResult } from "@reelvault/sdk/plugin";
+
 import { type TMDBApi, toLanguage } from "../tmdb";
 
 export async function getDetailsMovie(api: TMDBApi, id: string, hintLanguage?: string): Promise<ProviderMetadataResult | null> {

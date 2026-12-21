@@ -1,5 +1,6 @@
 import { appendFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { REPORTS_DIR } from "./state";
 
 export type CaseStatus = "pass" | "fail" | "skip";

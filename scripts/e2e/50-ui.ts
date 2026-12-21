@@ -1,10 +1,12 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
 import type { PluginCatalogResult } from "@reelvault/sdk";
 import { chromium } from "playwright-core";
+
 import { Api } from "./lib/client";
 import { ensure, Suite } from "./lib/report";
-import { ADMIN_ACCOUNT, BASE_URL, REPORTS_DIR, readState, USER_A } from "./lib/state";
+import { ADMIN_ACCOUNT, BASE_URL, readState, REPORTS_DIR, USER_A } from "./lib/state";
 
 const suite = new Suite("50-ui");
 const SHOTS = join(REPORTS_DIR, "ui");

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import { searchMovie } from "../plugins/tmdb/src/routes/search-movie";
 import { searchSeries } from "../plugins/tmdb/src/routes/search-series";
 import type { TMDBApi } from "../plugins/tmdb/src/tmdb";

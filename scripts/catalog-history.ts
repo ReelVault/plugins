@@ -4,6 +4,7 @@
  * powers admin-side rollbacks.
  */
 import { unzipSync } from "fflate";
+
 import { isRecord, nonEmptyString } from "./lib/check-plugin/common";
 
 export interface CatalogVersionEntry {

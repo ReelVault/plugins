@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+
 import { zipSync } from "fflate";
+
 import { archivedMinServerVersion, buildVersionHistory, extractArchivedVersion, resolveEntryDate } from "./catalog-history";
 
 const BASE_URL = "https://example.com/dist";

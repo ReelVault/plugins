@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+
 import type { PluginHost } from "@reelvault/sdk/plugin";
+
 import type { MediaRequest } from "../types";
 import { AvailabilityChecker } from "./availability-checker";
 import type { RequestsManager } from "./requests-manager";

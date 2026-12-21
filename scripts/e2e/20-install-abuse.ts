@@ -1,6 +1,8 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { strToU8, zipSync } from "fflate";
+
 import { Api } from "./lib/client";
 import { resolvePluginZip } from "./lib/plugin-zips";
 import { ensure, Suite } from "./lib/report";

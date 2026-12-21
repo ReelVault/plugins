@@ -1,4 +1,5 @@
 import type { PluginUiHost } from "@reelvault/sdk/ui";
+
 import type { Translator } from "./i18n";
 
 const DIGITS_ONLY = /^\d+$/;

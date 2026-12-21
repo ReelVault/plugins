@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
+
 import {
-	type DetectionOptions,
 	dequantizeEnvelope,
 	detectCredits,
+	type DetectionOptions,
 	detectSegments,
 	envelopeSimilarity,
 	normalizeEnvelope,

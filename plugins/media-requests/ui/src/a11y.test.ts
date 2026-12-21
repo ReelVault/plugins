@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+
 import { ConfirmSheet } from "./components/confirm-sheet";
 import { EmptyState } from "./components/feedback";
 import { CarouselRow } from "./components/shelf";

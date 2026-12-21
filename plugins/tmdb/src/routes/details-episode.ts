@@ -1,4 +1,5 @@
 import type { ProviderEpisodeResult } from "@reelvault/sdk/plugin";
+
 import { type TMDBApi, toLanguage } from "../tmdb";
 
 export async function getDetailsEpisode(

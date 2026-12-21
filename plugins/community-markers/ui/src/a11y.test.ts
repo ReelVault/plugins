@@ -1,7 +1,9 @@
 /// <reference types="bun" />
 import { describe, expect, test } from "bun:test";
+
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+
 import { SegmentVoteButtons } from "./markers";
 import { getMessages } from "./messages";
 import type { PublicSegment } from "./types";

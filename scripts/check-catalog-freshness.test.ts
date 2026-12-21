@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import { formatWarning, freshnessGateFailed, staleCatalogEntries } from "./check-catalog-freshness";
 
 describe("check-catalog-freshness", () => {

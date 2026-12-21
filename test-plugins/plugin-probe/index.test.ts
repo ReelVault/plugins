@@ -1,6 +1,8 @@
 import { describe, expect, spyOn, test } from "bun:test";
+
 import type { PluginHttpRequest, PluginHttpRoute, ReelVaultPlugin } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
+
 import plugin, { nextProbeState, PROBE_ROOM_ID, PROBE_WEBHOOK_SECRET } from "./index";
 
 type ProbeHost = ReturnType<typeof createPluginTestHost>;

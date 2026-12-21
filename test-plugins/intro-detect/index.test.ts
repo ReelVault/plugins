@@ -1,6 +1,8 @@
 import { describe, expect, spyOn, test } from "bun:test";
+
 import type { ReelVaultPlugin } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
+
 import plugin from "./index";
 import { cacheKeyFor, dedupeKeyFor, isStaleFingerprint, revisionFingerprint } from "./src/cache";
 import { normalizeEnvelope, quantizeEnvelope } from "./src/detect";

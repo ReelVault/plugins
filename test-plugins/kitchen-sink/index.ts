@@ -20,13 +20,14 @@ import {
 	type ProviderSearchResult,
 	readStored,
 	route,
+	sse,
 	type Static,
 	type SubtitleProvider,
-	sse,
 	t,
 	updateStored,
 	type WebhookVerifier,
 } from "@reelvault/sdk/plugin";
+
 import { config, type KitchenSinkConfig } from "./config";
 
 /** The exact capability set used by the backend, mirrored by `plugin.json`. */

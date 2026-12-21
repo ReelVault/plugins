@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { PLUGINS_DIST } from "./state";
 
 const CATALOG_PATH = join(PLUGINS_DIST, "..", "reelvault-catalog.json");

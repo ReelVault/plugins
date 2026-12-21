@@ -1,4 +1,5 @@
 import type { ProviderMediaType, ProviderSearchResult } from "@reelvault/sdk/plugin";
+
 import type { DiscoverPage, MediaCard, MediaDetails, MediaGenre, MediaSearchResults, MediaSeasonDetails } from "../types";
 import type { AvailabilityService, ItemAvailability } from "./availability";
 import type { DiscoveryQuery, ProviderAccess } from "./provider-access";

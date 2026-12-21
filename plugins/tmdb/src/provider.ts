@@ -11,6 +11,7 @@ import type {
 	ProviderSearchResult,
 	ProviderSeasonResult,
 } from "@reelvault/sdk/plugin";
+
 import type { TmdbConfig } from "../config";
 import manifest from "../plugin.json" with { type: "json" };
 import { discoverTmdb, getTmdbGenres } from "./discovery";

@@ -1,5 +1,6 @@
 import type { ProviderMediaType } from "@reelvault/sdk/plugin";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+
 import type { GenreTile, MediaAvailabilityState, MediaCard, MediaRequest, MediaRequestStatus } from "../../types";
 import { createApi, type DiscoverQuery } from "./api";
 import { useConfirm } from "./components/confirm-sheet";

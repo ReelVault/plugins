@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { waitForHealth } from "./client";
 import { E2E_ROOT } from "./state";
 

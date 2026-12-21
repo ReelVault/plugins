@@ -1,4 +1,5 @@
 import { definePlugin, fail, t } from "@reelvault/sdk/plugin";
+
 import { config } from "./config";
 import {
 	ReportConflictError,

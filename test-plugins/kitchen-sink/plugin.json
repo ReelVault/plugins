@@ -125,7 +125,10 @@
 			{ "id": "kitchensink.auth", "kind": "auth" },
 			{ "id": "kitchensink.channel", "kind": "notification" }
 		],
-		"operations": [{ "id": "search.query", "phase": "before" }, { "id": "search.query", "phase": "after" }],
+		"operations": [
+			{ "id": "search.query", "phase": "before" },
+			{ "id": "search.query", "phase": "after" }
+		],
 		"ui": "./ui.json",
 		"services": [{ "id": "org.reelvault.test.kitchen-sink.probe", "version": "1.0.0" }]
 	}

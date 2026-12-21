@@ -12,6 +12,7 @@
  */
 import { readdir, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
+
 import { changelogVersionProblem } from "./lib/check-plugin/changelog";
 import {
 	compareSemver,

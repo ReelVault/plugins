@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+
 import type { Suite } from "./report";
 
 export function generateClip(suite: Suite, target: string, seconds: number): void {

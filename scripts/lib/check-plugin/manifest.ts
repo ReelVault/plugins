@@ -10,16 +10,17 @@
  */
 import {
 	type ManifestIssue,
+	parsePluginRoutePath,
 	PLUGIN_HTTP_METHODS,
 	PLUGIN_ID_PATTERN,
 	PLUGIN_MANIFEST_MAX_ID_LENGTH,
 	PLUGIN_OPERATION_PHASE_LIST,
 	PLUGIN_PROVIDER_KINDS,
 	type PluginRoutePathSegment,
-	parsePluginRoutePath,
 	pluginRouteSegmentsConflict,
 	validateManifestDocument,
 } from "@reelvault/sdk/plugin";
+
 import {
 	type AddDiagnostic,
 	display,

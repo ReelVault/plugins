@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+
 import type { MetadataAvailability } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
+
 import {
 	CollectionGapsService,
 	isFreshCachedCollection,

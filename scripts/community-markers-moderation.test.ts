@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+
 import { createPluginTestHost } from "@reelvault/sdk/testing";
+
 import plugin from "../plugins/community-markers/index";
 import type { Viewer, VoteRules } from "../plugins/community-markers/src/moderation";
 import { errorText, getMessages } from "../plugins/community-markers/ui/src/messages";

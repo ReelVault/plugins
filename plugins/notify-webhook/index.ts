@@ -1,5 +1,6 @@
 import type { OutgoingNotification } from "@reelvault/sdk/plugin";
 import { definePlugin } from "@reelvault/sdk/plugin";
+
 import { config } from "./config";
 
 export default definePlugin(config, {

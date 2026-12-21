@@ -1,4 +1,5 @@
 import type { MetadataProviderContext, ProviderRating, ProviderResultCast, ProviderResultCrew } from "@reelvault/sdk/plugin";
+
 import type { OmdbPlot } from "../config";
 
 export type OmdbMediaType = "movie" | "series";

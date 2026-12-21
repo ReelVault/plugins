@@ -1,4 +1,5 @@
 import { definePlugin, type ProviderDiscoveryCategory, type ProviderMediaType, t } from "@reelvault/sdk/plugin";
+
 import { config } from "./config";
 import { AvailabilityService } from "./src/availability";
 import { AvailabilityChecker } from "./src/availability-checker";

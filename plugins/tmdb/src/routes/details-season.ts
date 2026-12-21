@@ -1,4 +1,5 @@
 import type { ProviderSeasonResult } from "@reelvault/sdk/plugin";
+
 import { type TMDBApi, toLanguage } from "../tmdb";
 
 export async function getDetailsSeason(

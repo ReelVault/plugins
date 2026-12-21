@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
 import { Suite } from "./lib/report";
 import { BASE_URL, WEB_DIST } from "./lib/state";
 

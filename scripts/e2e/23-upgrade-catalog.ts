@@ -1,4 +1,5 @@
 import type { PluginCatalogResult } from "@reelvault/sdk";
+
 import { Api } from "./lib/client";
 import { readCatalogVersion, resolvePluginZip } from "./lib/plugin-zips";
 import { ensure, Suite } from "./lib/report";

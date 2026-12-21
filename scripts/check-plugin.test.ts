@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
+
 import { PLUGIN_CAPABILITIES, PLUGIN_CSP_MAX_SOURCES, validateManifestDocument } from "@reelvault/sdk/plugin";
 import { createPluginTestHost } from "@reelvault/sdk/testing";
+
 import { formatReport, runCheckPlugin } from "./check-plugin";
 import type { Diagnostic } from "./lib/check-plugin/common";
 import { isSafeHref } from "./lib/check-plugin/common";

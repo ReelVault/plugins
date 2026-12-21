@@ -1,0 +1,35 @@
+[fmt]
+printWidth = 140
+useTabs = true
+semi = true
+singleQuote = false
+trailingComma = "all"
+arrowParens = "always"
+endOfLine = "lf"
+sortImports = true
+
+[lint.rules]
+"no-void" = "error"
+"no-useless-switch-case" = "error"
+"no-unused-private-class-members" = "error"
+"no-self-assign" = "error"
+"no-const-assign" = "error"
+"no-setter-return" = "error"
+"no-accumulating-spread" = "error"
+"no-barrel-file" = "warn"
+"no-img-element" = "off"
+"no-magic-numbers" = "off"
+"no-compare-neg-zero" = "error"
+"no-debugger" = "error"
+"no-duplicate-case" = "error"
+"no-global-assign" = "error"
+"no-import-assign" = "error"
+"no-label-var" = "error"
+"no-misleading-character-class" = "error"
+"no-prototype-builtins" = "error"
+"no-shadow-restricted-names" = "error"
+"no-unsafe-negation" = "error"
+"no-with" = "error"
+"no-octal-escape" = "error"
+"no-extend-native" = "error"
+"no-negation-in-equality-check" = "error"

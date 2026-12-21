@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+
 import type { ComingSoonItem } from "../../types";
 import { createApi } from "./api";
 import { SkeletonRow } from "./components/feedback";

@@ -1,4 +1,5 @@
 import type { PluginFetch, PluginHost, ProviderMediaType } from "@reelvault/sdk/plugin";
+
 import type { TrailersConfig } from "../config";
 import type { TrailerInfo, TrailersStats } from "../types";
 import { TmdbTrailersClient } from "./tmdb-trailers.client";

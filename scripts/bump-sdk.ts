@@ -12,6 +12,7 @@
  */
 import { readdir } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
+
 import { errorMessage } from "./lib/check-plugin/common";
 
 const USAGE = "Usage: bun scripts/bump-sdk.ts <version> [--write]";

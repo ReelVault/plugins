@@ -17,6 +17,7 @@ import {
 	t,
 	updateStored,
 } from "@reelvault/sdk/plugin";
+
 import { config, type PluginProbeConfig } from "./config";
 
 const EVENT_NAMES = [

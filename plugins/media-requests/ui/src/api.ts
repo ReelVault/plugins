@@ -1,5 +1,6 @@
 import type { ProviderMediaType, ProviderStatus } from "@reelvault/sdk/plugin";
 import type { PluginUiHost } from "@reelvault/sdk/ui";
+
 import type {
 	ComingSoonResponse,
 	DiscoverPage,

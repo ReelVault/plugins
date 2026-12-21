@@ -1,4 +1,5 @@
 import type { ProviderMediaType, ProviderMetadataResult, ProviderSeasonResult } from "@reelvault/sdk/plugin";
+
 import {
 	buildCast,
 	buildCrew,

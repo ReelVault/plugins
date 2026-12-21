@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+
 import { createPluginTestHost } from "@reelvault/sdk/testing";
+
 import type { TmdbConfig } from "../../config";
 import plugin from "../../index";
 

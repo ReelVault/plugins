@@ -12,6 +12,7 @@
  */
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
+
 import { errorMessage, isRecord } from "./lib/check-plugin/common";
 
 const CATALOG_FILE = join("dist", "reelvault-catalog.json");

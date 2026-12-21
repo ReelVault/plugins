@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import { isFreshNoTrailerEntry, NO_TRAILER_TTL_MS } from "../plugins/trailers/src/trailers-manager";
 
 describe("trailers negative cache", () => {

@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
+
 import { TMDBError } from "@lorenzopant/tmdb";
 import type { MetadataProviderContext, PluginFetch } from "@reelvault/sdk/plugin";
+
 import type { TmdbConfig } from "../config";
 import { createTmdbProvider } from "./provider";
 

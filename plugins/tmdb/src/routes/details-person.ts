@@ -1,4 +1,5 @@
 import type { ProviderPersonResult } from "@reelvault/sdk/plugin";
+
 import { type TMDBApi, toLanguage } from "../tmdb";
 
 const FALLBACK_LANGUAGE = "en-US";

@@ -1,5 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
+
 import { createPluginTestHost } from "@reelvault/sdk/testing";
+
 import type { BugReportsConfig } from "../plugins/bug-reports/config";
 import plugin from "../plugins/bug-reports/index";
 import { ReportNotFoundError, ReportPermissionError, ReportsManager } from "../plugins/bug-reports/src/reports-manager";

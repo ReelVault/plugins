@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { closeSync, mkdirSync, openSync, rmSync } from "node:fs";
 import { join } from "node:path";
+
 import { Api, waitForHealth } from "./lib/client";
 import { Suite } from "./lib/report";
 import { E2E_ROOT, REPORTS_DIR, SERVER_DIR } from "./lib/state";

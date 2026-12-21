@@ -1,4 +1,5 @@
 import { definePlugin } from "@reelvault/sdk/plugin";
+
 import { config } from "./config";
 import { registerCollectionGapsRoutes } from "./src/collection-gaps/routes";
 import { createTmdbProvider } from "./src/provider";
