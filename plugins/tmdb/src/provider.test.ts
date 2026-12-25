@@ -157,6 +157,15 @@ describe("TMDB provider connection test", () => {
 		expect(globalCalls).toEqual([]);
 	});
 
+	test("reports failure when no API key is configured", async () => {
+		const globalCalls = poisonGlobalFetch();
+		const provider = await createProvider(() => Promise.reject(new Error("unexpected request")), "");
+
+		expect(await provider.test?.()).toBe(false);
+		await expect(provider.search("movie", "Fight Club")).rejects.toThrow("TMDB API key is not configured");
+		expect(globalCalls).toEqual([]);
+	});
+
 	test("reports failure when TMDB rejects the credentials", async () => {
 		const globalCalls = poisonGlobalFetch();
 		const http: PluginFetch = () => Promise.resolve(new Response(JSON.stringify({ status_message: "Invalid API key" }), { status: 401 }));

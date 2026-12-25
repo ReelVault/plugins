@@ -1,6 +1,6 @@
-name: Plugin compatibility (SDK 1.4.0)
+name: Plugin compatibility (SDK 1.7.0)
 
-# X57 — smoke-test every official plugin against the freshly built SDK 1.4.0
+# X57 — smoke-test every official plugin against the freshly built SDK 1.7.0
 # before a server major. Additive: builds and checks only, never publishes.
 
 on:
@@ -15,7 +15,7 @@ on:
         description: SDK ref to build against (the version check-compat targets)
         required: false
         type: string
-        default: v1.4.0
+        default: v1.7.0
       server-ref:
         description: ReelVault server ref carrying the manifest v2 contract
         required: false
@@ -26,7 +26,7 @@ on:
       sdk-ref:
         required: false
         type: string
-        default: v1.4.0
+        default: v1.7.0
       server-ref:
         required: false
         type: string
@@ -69,7 +69,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ReelVault/sdk
-          ref: ${{ inputs.sdk-ref || 'v1.4.0' }}
+          ref: ${{ inputs.sdk-ref || 'v1.7.0' }}
           path: sdk
           filter: blob:none
           persist-credentials: false
@@ -150,12 +150,15 @@ jobs:
           done < <(find plugins -path '*/node_modules/@reelvault/sdk' -prune -print0)
           node -e "const p=require.resolve('./node_modules/@reelvault/sdk/package.json'); if(!p.startsWith(process.env.GITHUB_WORKSPACE)){console.error('the SDK resolves outside the checkout: '+p);process.exit(1)}"
 
-      # Authorized by the plugins task item 8 (24-F-17/40-F-13): lint + dead-code
-      # run here. check-types is intentionally deferred until the blocked SDK pin
-      # bump (plugins use the newer job triggers contract absent in pinned 1.4.0).
+      # Authorized by the plugins task item 8 (24-F-17/40-F-13): lint + dead-code +
+      # check-types run here now that every plugin pins the SDK 1.7.0 contract.
       - name: Lint
         working-directory: plugins
         run: bun run lint
+
+      - name: Type check
+        working-directory: plugins
+        run: bun run check-types
 
       - name: Dead code
         working-directory: plugins

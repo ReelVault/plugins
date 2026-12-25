@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 /**
- * X57 — compatibility gate for every official plugin in plugins/ against SDK 1.4.0.
+ * X57 — compatibility gate for every official plugin in plugins/ against SDK 1.7.0.
  *
- * Usage: bun scripts/check-compat.1.4.0.ts
+ * Usage: bun scripts/check-compat.1.7.0.ts
  * Exit:  0 when every official plugin passes, 1 otherwise (stable for CI).
  *
  * For each plugin this checks:
@@ -10,8 +10,8 @@
  *      capabilities, permissions, hosts, quotas, CSP, checksum/signature);
  *   2. ui.json against the server's ui/schema rules, when the plugin has one;
  *   3. version agreement (plugin.json / ui.json / package.json), a valid
- *      minServerVersion no newer than 1.4.0, and an SDK range containing 1.4.0;
- *   4. a real build against the linked SDK 1.4.0 dist (bundle + tsc);
+ *      minServerVersion no newer than 1.7.0, and an SDK range containing 1.7.0;
+ *   4. a real build against the linked SDK 1.7.0 dist (bundle + tsc);
  *   5. a load smoke test: import the module and run setup() on PluginTestHost.
  *
  * The rules mirror reelvault/src/plugins/lifecycle/manifest/** (read-only).
@@ -26,9 +26,12 @@ import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import {
+	isConfigDefinition,
 	PLUGIN_CAPABILITY_SET,
 	PLUGIN_CSP_DIRECTIVE_SET,
 	PLUGIN_DIALOG_SIZES,
+	PLUGIN_ISOLATION_MODE_SET,
+	PLUGIN_ISOLATION_MODES,
 	PLUGIN_SCHEMA_ACTION_TYPES,
 	PLUGIN_SCHEMA_FIELD_INPUTS,
 	PLUGIN_SLOT_NAMES,
@@ -37,8 +40,8 @@ import {
 
 const ROOT = resolve(import.meta.dir, "..");
 const PLUGINS_DIR = join(ROOT, "plugins");
-const TARGET_SDK = "1.4.0";
-const TARGET_SERVER = "1.4.0";
+const TARGET_SDK = "1.7.0";
+const TARGET_SERVER = "1.7.0";
 
 const SEMVER_PATTERN = /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/;
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -292,7 +295,9 @@ function validateCapabilities(value: unknown, problems: Problems): void {
 /** Server manifest v2 fields. Omitted fields keep their v1 meaning. */
 function validateV2Fields(value: Record<string, unknown>, problems: Problems): void {
 	if (value.apiVersion !== undefined && value.apiVersion !== 1 && value.apiVersion !== 2) add(problems, "apiVersion must be 1 or 2");
-	if (value.isolation !== undefined && value.isolation !== "in-process") add(problems, "isolation is not supported in 1.4.0");
+	if (value.isolation !== undefined && (typeof value.isolation !== "string" || !PLUGIN_ISOLATION_MODE_SET.has(value.isolation))) {
+		add(problems, `isolation must be one of ${PLUGIN_ISOLATION_MODES.join(", ")}`);
+	}
 	validatePermissions(value.permissions, problems);
 	validateHosts(value.hosts, problems);
 	validateQuotas(value.quotas, problems);
@@ -697,14 +702,17 @@ async function smokeProblems(dir: string): Promise<Problems> {
 		}
 
 		const { createPluginTestHost } = await import("@reelvault/sdk/testing");
-		const host = createPluginTestHost({});
+		// Mirror production load: parse the plugin's declared defaults leniently.
+		const config = isConfigDefinition(plugin.config) ? plugin.config.parse({}, { lenient: true }) : {};
+		const host = createPluginTestHost({ config });
 		if (!isSetup(plugin.setup)) {
 			add(problems, "module default export is not a plugin with setup()");
 			return problems;
 		}
 		await plugin.setup(host);
 	} catch (error) {
-		add(problems, `load/setup failed: ${display(error).slice(0, 300)}`);
+		const message = error instanceof Error ? error.message : display(error);
+		add(problems, `load/setup failed: ${message.slice(0, 300)}`);
 	}
 
 	return problems;

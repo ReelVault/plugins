@@ -34,7 +34,9 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 	let logger: MetadataProviderContext["logger"] | undefined;
 
 	const getApi = (): TMDBApi => {
-		if (!api) throw new Error("TMDB provider has not been initialized");
+		if (!api) {
+			throw new Error(config.apiKey ? "TMDB provider has not been initialized" : "TMDB API key is not configured");
+		}
 		return api;
 	};
 
@@ -46,7 +48,9 @@ export function createTmdbProvider(config: TmdbConfig): MetadataProvider {
 
 		initialize(context) {
 			logger = context.logger;
-			api = new TMDBApi(config.apiKey, context.http, config.language, config.searchLanguage, config.fallbackLanguage);
+			api = config.apiKey
+				? new TMDBApi(config.apiKey, context.http, config.language, config.searchLanguage, config.fallbackLanguage)
+				: undefined;
 		},
 
 		async search(type: ProviderMediaType, query: string, year?: number, hints?: ProviderRequestHints): Promise<ProviderSearchResult[]> {

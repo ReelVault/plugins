@@ -6,6 +6,7 @@
 
 ### Fixes
 
+- **Unconfigured TMDB plugin** — loading the plugin without an API key no longer fails; the connection test reports the missing key and metadata requests fail with a clear error.
 - **TMDB connection test** — the provider checks the configured key with a real TMDB request and reports failure instead of always succeeding.
 - **TMDB failures are reported** — a bad key or TMDB outage inside the metadata provider now propagates as an error instead of looking like an empty result, while a missing title, season or episode (404) still returns no data.
 

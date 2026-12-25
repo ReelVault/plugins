@@ -87,7 +87,7 @@ narrowest capability + permission reason, host-only APIs):
   Publishing/rebuilding the catalog stays manual.
 - `build-catalog.ts` — bundles each plugin (`@reelvault/sdk/*` stays external),
   builds `ui/`, compiles `ui/schema*.ts`, patches `plugin.json` in the zip, hashes.
-- `check-compat.1.4.0.ts` — compatibility audit for a target server version.
+- `check-compat.1.7.0.ts` — compatibility audit for a target server version.
 - Tests: one `scripts/<subject>.test.ts` per subject (catalog history, checker,
   managers, storage). e2e scripts are numbered scenarios against a live stack.
 - Plugin tests are co-located with the module they cover (`<subject>.test.ts`

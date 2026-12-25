@@ -37,8 +37,8 @@ function tmdbFailure(error: TmdbCollectionsError) {
  * plugin. The key and language are the ones the metadata provider already uses.
  */
 export async function registerCollectionGapsRoutes(host: PluginHost): Promise<void> {
-	// The compatibility smoke test calls setup() without parsing config, so the
-	// declared defaults cannot be assumed to exist on the test host.
+	// setup() may run on a test host with partial config, so the declared
+	// defaults cannot be assumed to exist on the host.
 	const apiKey = typeof host.config.apiKey === "string" ? host.config.apiKey.trim() : "";
 	const language = typeof host.config.language === "string" && host.config.language !== "" ? host.config.language : "en-US";
 	const cacheHours = typeof host.config.cacheHours === "number" && Number.isFinite(host.config.cacheHours) ? host.config.cacheHours : 12;
