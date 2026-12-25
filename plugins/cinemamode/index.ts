@@ -1,8 +1,27 @@
-import { definePlugin, fail, ok, t } from "@reelvault/sdk/plugin";
+import { definePlugin, ok, type PluginHttpResponse, t } from "@reelvault/sdk/plugin";
 
 import { config } from "./config";
 import { PreRollManager } from "./src/pre-roll.manager";
 import type { PreRollResponse } from "./types";
+
+/** Custom plugin error codes are accepted on the wire but not in the SDK's catalogued ErrorCode union. */
+function failWithCode(
+	status: number,
+	code: string,
+	params?: Readonly<Record<string, string | number | boolean | null | undefined>>,
+): PluginHttpResponse {
+	const defined = params ? Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined)) : undefined;
+	return {
+		status,
+		body: {
+			type: "about:blank",
+			status,
+			statusCode: status,
+			code,
+			...(defined && Object.keys(defined).length > 0 ? { params: defined } : {}),
+		},
+	};
+}
 
 /** `pre_roll_<id>` must stay within the 128-character plugin storage key cap. */
 const MAX_MEDIA_FILE_ID_CHARS = 119;
@@ -27,7 +46,7 @@ export default definePlugin(config, {
 			query: PreRollQuerySchema,
 			handler: async ({ query }) => {
 				const mediaFileId = typeof query.mediaFileId === "string" ? query.mediaFileId : "";
-				if (!mediaFileId) return fail(400, "invalid_request", { field: "mediaFileId" });
+				if (!mediaFileId) return failWithCode(400, "invalid_request", { field: "mediaFileId" });
 
 				const result: PreRollResponse = await manager.getPreRoll(mediaFileId);
 				return ok(result);
@@ -42,7 +61,7 @@ export default definePlugin(config, {
 			query: PreRollQuerySchema,
 			handler: async ({ query }) => {
 				const mediaFileId = typeof query.mediaFileId === "string" ? query.mediaFileId : "";
-				if (!mediaFileId) return fail(400, "invalid_request", { field: "mediaFileId" });
+				if (!mediaFileId) return failWithCode(400, "invalid_request", { field: "mediaFileId" });
 
 				const result: PreRollResponse = await manager.getPreRoll(mediaFileId);
 				return ok({

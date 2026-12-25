@@ -69,8 +69,7 @@ function tmdbFetch(requests: string[]): PluginFetch {
 describe("cinemamode route schemas", () => {
 	test("both routes require a mediaFileId within the pre-roll cache key limit", async () => {
 		const host = createPluginTestHost({ config: CONFIG });
-		type Host = Parameters<NonNullable<typeof plugin.setup>>[0];
-		await plugin.setup(host as unknown as Host);
+		await plugin.setup(host);
 		const user = { id: "alice", role: "user" };
 		const admin = { id: "admin", role: "admin" };
 

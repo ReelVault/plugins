@@ -13,14 +13,12 @@ const CONFIG: TmdbConfig = {
 	cacheHours: 12,
 };
 
-type Host = Parameters<NonNullable<typeof plugin.setup>>[0];
-
 const USER = { id: "user-1", role: "user", profileId: "profile-1" };
 const ADMIN = { id: "admin-1", role: "admin", profileId: "profile-admin" };
 
 async function startPlugin() {
-	const host = createPluginTestHost({ ...CONFIG });
-	await plugin.setup(host as unknown as Host);
+	const host = createPluginTestHost({ config: CONFIG });
+	await plugin.setup(host);
 	return host;
 }
 

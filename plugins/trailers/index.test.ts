@@ -7,14 +7,12 @@ import plugin from "./index";
 
 const CONFIG: TrailersConfig = { apiKey: "", preferredLanguage: "en-US" };
 
-type Host = Parameters<NonNullable<typeof plugin.setup>>[0];
-
 const USER = { id: "alice", role: "user", profileId: "alice-profile" };
 const ADMIN = { id: "admin", role: "admin", profileId: "admin-profile" };
 
 async function startPlugin() {
-	const host = createPluginTestHost({ ...CONFIG });
-	await plugin.setup(host as unknown as Host);
+	const host = createPluginTestHost({ config: CONFIG });
+	await plugin.setup(host);
 	return host;
 }
 

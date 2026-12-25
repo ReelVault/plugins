@@ -43,7 +43,7 @@ async function startService() {
 		},
 	});
 
-	await plugin.setup(host as unknown as Host);
+	await plugin.setup(host);
 	return { host, routes: host.registeredRoutes, synced };
 }
 
@@ -58,7 +58,14 @@ async function call(
 	const route = service.routes.find((candidate) => candidate.method === method && candidate.path === path);
 	if (!route) throw new Error(`${method} ${path} is not registered`);
 
-	const routeRequest: RouteRequest = { params: {}, query: request.query ?? {}, headers: {}, body: request.body, user: request.user };
+	const routeRequest: RouteRequest = {
+		params: {},
+		query: request.query ?? {},
+		headers: {},
+		body: request.body,
+		isPublic: false,
+		user: request.user,
+	};
 	const response = await route.handler(routeRequest);
 	return { status: response.status ?? 200, body: response.body };
 }

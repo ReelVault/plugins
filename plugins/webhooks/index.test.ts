@@ -25,8 +25,8 @@ type Route = Parameters<Host["routes"]["register"]>[0];
 type RouteRequest = Parameters<Route["handler"]>[0];
 
 async function setup(config: WebhooksConfig) {
-	const host = createPluginTestHost({ ...config });
-	await plugin.setup(host as unknown as Host);
+	const host = createPluginTestHost({ config });
+	await plugin.setup(host);
 	const route = host.registeredRoutes.find((candidate) => candidate.method === "POST" && candidate.path === "/test");
 	if (!route) throw new Error("POST /test is not registered");
 
@@ -36,6 +36,7 @@ async function setup(config: WebhooksConfig) {
 			query: {},
 			headers: {},
 			body: undefined,
+			isPublic: false,
 			user: { id: "admin", role: "admin" },
 		};
 		const response = await route.handler(request);

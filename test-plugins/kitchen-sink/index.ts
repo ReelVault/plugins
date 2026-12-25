@@ -2,7 +2,6 @@ import type { PluginMediaFile } from "@reelvault/sdk/common";
 import {
 	createWebhookVerifier,
 	definePlugin,
-	fail,
 	type MediaAnalyzer,
 	type MetadataProvider,
 	ok,
@@ -12,6 +11,7 @@ import {
 	type PluginAuthProvider,
 	type PluginCapabilityName,
 	type PluginHost,
+	type PluginHttpResponse,
 	type PluginHttpRoute,
 	type PluginJobContext,
 	type PluginJobRegistration,
@@ -29,6 +29,25 @@ import {
 } from "@reelvault/sdk/plugin";
 
 import { config, type KitchenSinkConfig } from "./config";
+
+/** Custom plugin error codes are accepted on the wire but not in the SDK's catalogued ErrorCode union. */
+function failWithCode(
+	status: number,
+	code: string,
+	params?: Readonly<Record<string, string | number | boolean | null | undefined>>,
+): PluginHttpResponse {
+	const defined = params ? Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined)) : undefined;
+	return {
+		status,
+		body: {
+			type: "about:blank",
+			status,
+			statusCode: status,
+			code,
+			...(defined && Object.keys(defined).length > 0 ? { params: defined } : {}),
+		},
+	};
+}
 
 /** The exact capability set used by the backend, mirrored by `plugin.json`. */
 export const DECLARED_CAPABILITIES = [
@@ -397,7 +416,7 @@ export default definePlugin(config, {
 					const bytes = rawBody === undefined ? new Uint8Array() : new Uint8Array(rawBody);
 					if (webhookVerifier) {
 						const verification = await webhookVerifier.verify({ headers, body: bytes });
-						if (!verification.ok) return fail(401, "kitchensink.signature_invalid", { code: verification.code });
+						if (!verification.ok) return failWithCode(401, "kitchensink.signature_invalid", { code: verification.code });
 					}
 					const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 
@@ -475,7 +494,7 @@ export default definePlugin(config, {
 				access: "user",
 				handler: async () => {
 					const blob = await host.storage.getBlob(BLOB_KEY);
-					if (!blob) return fail(404, "kitchensink.blob_missing");
+					if (!blob) return failWithCode(404, "kitchensink.blob_missing");
 
 					return ok({
 						text: new TextDecoder().decode(new Uint8Array(await blob.content.arrayBuffer())),
@@ -499,7 +518,7 @@ export default definePlugin(config, {
 				handler: async ({ body }) => {
 					const startSeconds = body.startSeconds ?? 5;
 					const endSeconds = body.endSeconds ?? 10;
-					if (endSeconds < startSeconds) return fail(400, "kitchensink.invalid_marker", { startSeconds, endSeconds });
+					if (endSeconds < startSeconds) return failWithCode(400, "kitchensink.invalid_marker", { startSeconds, endSeconds });
 
 					const markers = await host.markers.set(body.mediaFileId, [
 						{ type: "chapter", startSeconds, endSeconds, label: "Kitchen Sink", source: "plugin" },
@@ -665,7 +684,7 @@ export default definePlugin(config, {
 				access: "user",
 				body: t.Object({ mediaFileId: t.String(), sessionId: t.Optional(t.String()) }),
 				handler: async ({ body, user }) => {
-					if (!host.playback) return fail(503, "kitchensink.playback_unavailable");
+					if (!host.playback) return failWithCode(503, "kitchensink.playback_unavailable");
 
 					return ok(
 						await host.playback.authorize({
@@ -687,7 +706,7 @@ export default definePlugin(config, {
 				query: t.Object({ metadataId: t.String() }),
 				handler: async ({ query }) => {
 					const item = await host.metadata.get(query.metadataId);
-					if (!item) return fail(404, "kitchensink.metadata_missing");
+					if (!item) return failWithCode(404, "kitchensink.metadata_missing");
 
 					return ok({ metadataId: item.id, title: item.title, type: item.type });
 				},
@@ -702,7 +721,7 @@ export default definePlugin(config, {
 				query: t.Object({ mediaFileId: t.String() }),
 				handler: async ({ query }) => {
 					const revision = await host.media.getRevision(query.mediaFileId);
-					if (!revision) return fail(404, "kitchensink.revision_missing");
+					if (!revision) return failWithCode(404, "kitchensink.revision_missing");
 
 					return ok(revision);
 				},
@@ -752,7 +771,7 @@ export default definePlugin(config, {
 				access: "user",
 				handler: async () => {
 					const active = installedAnalyzer;
-					if (!active) return fail(503, "kitchensink.analyzer_missing");
+					if (!active) return failWithCode(503, "kitchensink.analyzer_missing");
 
 					const media: PluginMediaFile = {
 						id: "analyzer-fixture",

@@ -1,16 +1,35 @@
-import { fail, ok, type PluginHost, route, t } from "@reelvault/sdk/plugin";
+import { ok, type PluginHost, type PluginHttpResponse, route, t } from "@reelvault/sdk/plugin";
 
 import { type CollectionGapsConfig, CollectionGapsService } from "./collection-gaps.service";
 import { TmdbCollectionsError } from "./tmdb-collections.client";
+
+/** Custom plugin error codes are accepted on the wire but not in the SDK's catalogued ErrorCode union. */
+function failWithCode(
+	status: number,
+	code: string,
+	params?: Readonly<Record<string, string | number | boolean | null | undefined>>,
+): PluginHttpResponse {
+	const defined = params ? Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined)) : undefined;
+	return {
+		status,
+		body: {
+			type: "about:blank",
+			status,
+			statusCode: status,
+			code,
+			...(defined && Object.keys(defined).length > 0 ? { params: defined } : {}),
+		},
+	};
+}
 
 const GapParams = t.Object({ tmdbId: t.String() });
 const GapQuery = t.Object({ refresh: t.Optional(t.String()) });
 const TMDB_ID_PATTERN = /^\d+$/;
 
 function tmdbFailure(error: TmdbCollectionsError) {
-	if (error.code === "not_found") return fail(404, "collection-gaps.tmdb_not_found");
-	if (error.code === "auth_failed") return fail(502, "collection-gaps.tmdb_auth_failed", { status: error.status });
-	return fail(502, "collection-gaps.tmdb_unavailable", error.status === undefined ? undefined : { status: error.status });
+	if (error.code === "not_found") return failWithCode(404, "collection-gaps.tmdb_not_found");
+	if (error.code === "auth_failed") return failWithCode(502, "collection-gaps.tmdb_auth_failed", { status: error.status });
+	return failWithCode(502, "collection-gaps.tmdb_unavailable", error.status === undefined ? undefined : { status: error.status });
 }
 
 /**
@@ -44,10 +63,10 @@ export async function registerCollectionGapsRoutes(host: PluginHost): Promise<vo
 			query: GapQuery,
 			handler: async ({ params, query }) => {
 				const rawId = params.tmdbId.trim();
-				if (!TMDB_ID_PATTERN.test(rawId)) return fail(400, "collection-gaps.invalid_tmdb_id");
+				if (!TMDB_ID_PATTERN.test(rawId)) return failWithCode(400, "collection-gaps.invalid_tmdb_id");
 				const tmdbId = Number(rawId);
-				if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) return fail(400, "collection-gaps.invalid_tmdb_id");
-				if (apiKey === "") return fail(409, "collection-gaps.api_key_missing");
+				if (!Number.isSafeInteger(tmdbId) || tmdbId <= 0) return failWithCode(400, "collection-gaps.invalid_tmdb_id");
+				if (apiKey === "") return failWithCode(409, "collection-gaps.api_key_missing");
 
 				try {
 					return ok(await service.getGaps(tmdbId, query.refresh === "true"));
@@ -55,7 +74,7 @@ export async function registerCollectionGapsRoutes(host: PluginHost): Promise<vo
 					if (error instanceof TmdbCollectionsError) return tmdbFailure(error);
 
 					host.logger.error("Collection Gaps: unexpected collection lookup failure", error);
-					return fail(500, "collection-gaps.lookup_failed");
+					return failWithCode(500, "collection-gaps.lookup_failed");
 				}
 			},
 		}),

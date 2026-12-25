@@ -8,15 +8,13 @@ import type { BugReport } from "./types";
 
 const config: BugReportsConfig = { notifyAdminsOnReport: true, maxActiveReportsPerUser: 1, retentionDays: 90 };
 
-type Host = Parameters<NonNullable<typeof plugin.setup>>[0];
-
 const ALICE = { id: "alice", role: "user", profileId: "alice-profile" };
 const BOB = { id: "bob", role: "user", profileId: "bob-profile" };
 const ADMIN = { id: "admin", role: "admin", profileId: "admin-profile" };
 
 async function startPlugin() {
-	const host = createPluginTestHost({ ...config });
-	await plugin.setup(host as unknown as Host);
+	const host = createPluginTestHost({ config });
+	await plugin.setup(host);
 	return host;
 }
 

@@ -5,21 +5,30 @@
 		{
 			"id": "org.reelvault.bug-reports",
 			"name": "Bug Reports",
-			"version": "1.0.3",
+			"version": "1.0.4",
 			"description": "User-facing bug reporting for playback, metadata and UI problems, with an admin management panel and notifications.",
 			"category": "other",
-			"changelog": "1.0.3: bug reports are stored again after an invalid storage key blocked every write, failed submissions return an error status, and reopened reports clear their resolution time.",
+			"changelog": "the plugin loads again on current servers — every route declares its access level explicitly, as the host requires. 1.0.3: bug reports are stored again after an invalid storage key blocked every write, failed submissions return an error status, and reopened reports clear their resolution time.",
 			"minServerVersion": "1.3.0",
 			"capabilities": ["httpRoute", "storage", "jobs", "notification"],
-			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.bug-reports/org.reelvault.bug-reports-1.0.3.zip",
-			"checksum": "sha256-7f0ab26a03309523afbcfeed0c59d12c025e85dbd118d18fd93e134163bdc8b4",
-			"date": "2026-11-03T13:34:11.425Z",
+			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.bug-reports/org.reelvault.bug-reports-1.0.4.zip",
+			"checksum": "sha256-70e7514b208063c4ef22706d0a857ace63df608ed976042c2f6b846520a87127",
+			"date": "2026-12-25T15:50:17.285Z",
 			"versions": [
+				{
+					"version": "1.0.3",
+					"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.bug-reports/org.reelvault.bug-reports-1.0.3.zip",
+					"checksum": "sha256-7f0ab26a03309523afbcfeed0c59d12c025e85dbd118d18fd93e134163bdc8b4",
+					"date": "2026-11-03T13:34:11.425Z",
+					"changelog": "1.0.3: bug reports are stored again after an invalid storage key blocked every write, failed submissions return an error status, and reopened reports clear their resolution time.",
+					"minServerVersion": "1.3.0"
+				},
 				{
 					"version": "1.0.2",
 					"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.bug-reports/org.reelvault.bug-reports-1.0.2.zip",
 					"checksum": "sha256-2541988dcc6a218b2d8af6c2a5ef042b321e019ee55796009d5e418a17e38b88",
-					"date": "2026-10-12T22:53:04.693Z"
+					"date": "2026-10-12T22:53:04.693Z",
+					"minServerVersion": "1.3.0"
 				},
 				{
 					"version": "1.0.1",
@@ -38,16 +47,23 @@
 		{
 			"id": "org.reelvault.cinemamode",
 			"name": "Cinemamode",
-			"version": "1.0.2",
+			"version": "1.0.3",
 			"description": "Cinema at home — plays random trailers of similar titles from your library before a movie starts.",
 			"category": "integrations",
 			"homepage": "https://github.com/ReelVault/plugins",
 			"changelog": "First release — plays trailers before the feature.",
-			"capabilities": ["httpRoute", "storage", "providerAccess", "mediaRead", "metadataRead"],
-			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.cinemamode/org.reelvault.cinemamode-1.0.2.zip",
-			"checksum": "sha256-fd593de862b72253ebe7e230046d8313dcf0b944b53b74dadeecc6748b588d11",
-			"date": "2026-10-12T22:53:04.707Z",
+			"capabilities": ["httpRoute", "storage", "httpFetch", "providerAccess", "mediaRead", "metadataRead"],
+			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.cinemamode/org.reelvault.cinemamode-1.0.3.zip",
+			"checksum": "sha256-2a893e8a9a3b6344848a8dfbcb2c83cbae5092f7b67fcfcfd6a9512bc5698f8c",
+			"date": "2026-12-25T15:50:17.297Z",
 			"versions": [
+				{
+					"version": "1.0.2",
+					"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.cinemamode/org.reelvault.cinemamode-1.0.2.zip",
+					"checksum": "sha256-fd593de862b72253ebe7e230046d8313dcf0b944b53b74dadeecc6748b588d11",
+					"date": "2026-10-12T22:53:04.707Z",
+					"changelog": "First release — plays trailers before the feature."
+				},
 				{
 					"version": "1.0.1",
 					"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.cinemamode/org.reelvault.cinemamode-1.0.1.zip",
@@ -67,14 +83,20 @@
 		{
 			"id": "org.reelvault.community-markers",
 			"name": "Community Markers",
-			"version": "1.0.1",
+			"version": "1.0.2",
 			"description": "Community-shared segment markers (intro, credits, recaps) with SponsorBlock-style upvote/downvote voting.",
 			"category": "metadata",
 			"capabilities": ["httpRoute", "storage", "markers", "eventHandler", "mediaRead"],
-			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.community-markers/org.reelvault.community-markers-1.0.1.zip",
-			"checksum": "sha256-1470ac2c340ee4d55c26e9229f64c8d5b48b34170f97a7a54fb0ac2497301515",
-			"date": "2026-10-12T22:53:04.682Z",
+			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.community-markers/org.reelvault.community-markers-1.0.2.zip",
+			"checksum": "sha256-81536dff8755a2366b14215caa49fbd33d1c2543673dab2276c129846e123394",
+			"date": "2026-12-25T15:50:17.268Z",
 			"versions": [
+				{
+					"version": "1.0.1",
+					"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.community-markers/org.reelvault.community-markers-1.0.1.zip",
+					"checksum": "sha256-1470ac2c340ee4d55c26e9229f64c8d5b48b34170f97a7a54fb0ac2497301515",
+					"date": "2026-10-12T22:53:04.682Z"
+				},
 				{
 					"version": "1.0.0",
 					"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.community-markers/org.reelvault.community-markers-1.0.0.zip",
@@ -108,7 +130,7 @@
 			"version": "1.0.2",
 			"description": "Metadata provider backed by the OMDb API (IMDb data).",
 			"category": "metadata",
-			"capabilities": ["metadataProvider"],
+			"capabilities": ["metadataProvider", "httpFetch"],
 			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.omdb/org.reelvault.omdb-1.0.2.zip",
 			"checksum": "sha256-ed632c263b10a5caab3778ccf9bd5e8360b596aa8159cae70467504936090f7d",
 			"date": "2026-10-12T22:53:04.370Z",
@@ -130,15 +152,22 @@
 		{
 			"id": "org.reelvault.requests",
 			"name": "Media Requests",
-			"version": "1.0.5",
+			"version": "1.0.6",
 			"description": "Users request missing movies and series; admins approve; users are notified automatically when a title lands in the library.",
 			"category": "automation",
-			"changelog": "1.0.5: the periodic request sync no longer stalls the server while scanning the library — file-name matching normalizes each title and file name once instead of per pair. 1.0.4: failed requests return a readable error instead of crashing, My requests counters show only the current profile, and file-name matches link to the title. 1.0.3: the Requests and My requests pages no longer add top-navigation buttons — they live in the profile menu next to the existing entry. 1.0.2: request storage writes are now atomic (host-locked update).",
+			"changelog": "the plugin loads again on current servers — every route declares its access level explicitly, as the host requires. 1.0.5: the periodic request sync no longer stalls the server while scanning the library — file-name matching normalizes each title and file name once instead of per pair. 1.0.4: failed requests return a readable error instead of crashing, My requests counters show only the current profile, and file-name matches link to the title. 1.0.3: the Requests and My requests pages no longer add top-navigation buttons — they live in the profile menu next to the existing entry. 1.0.2: request storage writes are now atomic (host-locked update).",
 			"capabilities": ["httpRoute", "storage", "jobs", "eventHandler", "notification", "providerAccess", "mediaRead", "metadataRead"],
-			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.requests/org.reelvault.requests-1.0.5.zip",
-			"checksum": "sha256-553155a27be53a1c891acde60e0eb1e32e05fbe16ce871767b30a93bcbebc036",
-			"date": "2026-12-13T19:20:50.727Z",
+			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.requests/org.reelvault.requests-1.0.6.zip",
+			"checksum": "sha256-2bd76b7c7ca3e87c502783123f974fa2385c8d27c3f124907a371df04014d14f",
+			"date": "2026-12-25T15:50:16.833Z",
 			"versions": [
+				{
+					"version": "1.0.5",
+					"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.requests/org.reelvault.requests-1.0.5.zip",
+					"checksum": "sha256-553155a27be53a1c891acde60e0eb1e32e05fbe16ce871767b30a93bcbebc036",
+					"date": "2026-12-13T19:20:50.727Z",
+					"changelog": "1.0.5: the periodic request sync no longer stalls the server while scanning the library — file-name matching normalizes each title and file name once instead of per pair. 1.0.4: failed requests return a readable error instead of crashing, My requests counters show only the current profile, and file-name matches link to the title. 1.0.3: the Requests and My requests pages no longer add top-navigation buttons — they live in the profile menu next to the existing entry. 1.0.2: request storage writes are now atomic (host-locked update)."
+				},
 				{
 					"version": "1.0.4",
 					"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.requests/org.reelvault.requests-1.0.4.zip",
@@ -175,13 +204,26 @@
 			]
 		},
 		{
+			"id": "org.reelvault.seasonal-events",
+			"name": "Seasonal events",
+			"version": "1.0.0",
+			"description": "Holiday looks for the web app: lights, snow, cobwebs, pumpkins and falling particles. Each event lives in its own folder under events/.",
+			"category": "ui",
+			"homepage": "https://github.com/ReelVault/plugins",
+			"changelog": "First release — the Christmas look.",
+			"capabilities": ["storage"],
+			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.seasonal-events/org.reelvault.seasonal-events-1.0.0.zip",
+			"checksum": "sha256-b7f4b00d9211c493a6fcebbf374971d9ef9cd6082fe4589a3b3017c8b4b01eef",
+			"date": "2026-12-25T15:50:17.309Z"
+		},
+		{
 			"id": "org.reelvault.tmdb",
 			"name": "TMDB Metadata Provider",
 			"version": "1.0.3",
-			"description": "Metadata provider backed by The Movie Database API.",
+			"description": "Metadata provider backed by The Movie Database API, plus an admin page for collection gaps.",
 			"category": "metadata",
-			"changelog": "1.0.4: the fallback language is now always fetched — a library asking for another language (e.g. Polish) no longer silently disables the English fallback for titles, seasons and episodes. 1.0.3: request storage writes are now atomic.",
-			"capabilities": ["metadataProvider"],
+			"changelog": "the fallback language is now always fetched — a library asking for another language (e.g. Polish) no longer silently disables the English fallback for titles, seasons and episodes.",
+			"capabilities": ["metadataProvider", "httpRoute", "httpFetch", "metadataRead", "storage"],
 			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.tmdb/org.reelvault.tmdb-1.0.3.zip",
 			"checksum": "sha256-776c41ea2d212612d53397212c81c26445fa2c2d5b03a9a15e23b711056878b5",
 			"date": "2026-10-12T22:53:04.364Z",
@@ -209,14 +251,20 @@
 		{
 			"id": "org.reelvault.trailers",
 			"name": "Trailers",
-			"version": "1.0.2",
+			"version": "1.0.3",
 			"description": "On-demand YouTube trailer search and playback for movies and series.",
 			"category": "integrations",
 			"capabilities": ["httpRoute", "storage", "httpFetch", "metadataRead"],
-			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.trailers/org.reelvault.trailers-1.0.2.zip",
-			"checksum": "sha256-843d8f9084b05620129f398eadb864b213aef3dedac5bf5928fe1ace6c5ce9ad",
-			"date": "2026-10-12T22:53:04.380Z",
+			"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.trailers/org.reelvault.trailers-1.0.3.zip",
+			"checksum": "sha256-09838238c9f73ba5cbf76a680fab26b46f2994561440ae2b45689981dd15f0f6",
+			"date": "2026-12-25T15:50:16.205Z",
 			"versions": [
+				{
+					"version": "1.0.2",
+					"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.trailers/org.reelvault.trailers-1.0.2.zip",
+					"checksum": "sha256-843d8f9084b05620129f398eadb864b213aef3dedac5bf5928fe1ace6c5ce9ad",
+					"date": "2026-10-12T22:53:04.380Z"
+				},
 				{
 					"version": "1.0.1",
 					"downloadUrl": "https://raw.githubusercontent.com/ReelVault/plugins/main/dist/plugins/org.reelvault.trailers/org.reelvault.trailers-1.0.1.zip",

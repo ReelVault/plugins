@@ -7,8 +7,6 @@ import plugin from "../plugins/media-requests/index";
 import { RequestConflictError, RequestPermissionError, RequestsManager } from "../plugins/media-requests/src/requests-manager";
 import type { MediaRequest, MediaRequestUser } from "../plugins/media-requests/types";
 
-type Host = Parameters<NonNullable<typeof plugin.setup>>[0];
-
 const alice: MediaRequestUser = { userId: "alice" };
 const bob: MediaRequestUser = { userId: "bob" };
 
@@ -87,7 +85,7 @@ describe("media request manager", () => {
 			},
 			config: config(),
 		});
-		await plugin.setup(host as unknown as Host);
+		await plugin.setup(host);
 
 		expect(host.registeredTasks).toEqual([]);
 		expect(host.registeredJobs).toHaveLength(1);
@@ -293,7 +291,7 @@ describe("media request manager", () => {
 			},
 			config: config({ autoApprove: true }),
 		});
-		await plugin.setup(host as unknown as Host);
+		await plugin.setup(host);
 		const manager = new RequestsManager(host, config({ autoApprove: true }));
 		await manager.createRequest(
 			{
@@ -336,7 +334,7 @@ describe("media request manager", () => {
 			},
 			config: config({ autoApprove: true }),
 		});
-		await plugin.setup(host as unknown as Host);
+		await plugin.setup(host);
 		const user = { id: "alice", role: "user", profileId: "alice-profile" };
 
 		for (const body of [
@@ -382,7 +380,7 @@ describe("media request manager", () => {
 			},
 			config: config(),
 		});
-		await plugin.setup(host as unknown as Host);
+		await plugin.setup(host);
 		const user = { id: "alice", role: "user", profileId: "alice-profile" };
 
 		for (const [path, query] of [
@@ -449,7 +447,7 @@ describe("media request manager", () => {
 			},
 			config: config(),
 		});
-		await plugin.setup(host as unknown as Host);
+		await plugin.setup(host);
 		const user = { id: "alice", role: "user", profileId: "alice-profile" };
 		const admin = { id: "admin", role: "admin", profileId: "admin-profile" };
 		const longId = "x".repeat(200);

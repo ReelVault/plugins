@@ -44,6 +44,7 @@ function createService(requested: string[] = []) {
 		title: "Owned local title",
 		type: "movie",
 		releaseDate: "2001-01-01",
+		contentRating: null,
 		externalIds: [{ providerId: "tmdb", entityType: "movie", externalId: "105" }],
 	});
 	host.setMediaFile({ id: "file-105", metadataId: "meta-105", fileName: "part-one.mkv", available: true });
@@ -52,6 +53,7 @@ function createService(requested: string[] = []) {
 		title: "No file local title",
 		type: "movie",
 		releaseDate: "2005-02-02",
+		contentRating: null,
 		externalIds: [{ providerId: "tmdb", entityType: "movie", externalId: "165" }],
 	});
 

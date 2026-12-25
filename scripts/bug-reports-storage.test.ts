@@ -10,8 +10,6 @@ import type { BugReport, BugReportUser } from "../plugins/bug-reports/types";
 /** The host's limit for one stored value (serverConfig.plugins.storage.maxValueBytes). */
 const VALUE_LIMIT_BYTES = 64 * 1024;
 
-type Host = Parameters<NonNullable<typeof plugin.setup>>[0];
-
 const config: BugReportsConfig = { notifyAdminsOnReport: true, maxActiveReportsPerUser: 2, retentionDays: 90 };
 const alice: BugReportUser = { userId: "alice" };
 const bob: BugReportUser = { userId: "bob" };
@@ -284,7 +282,7 @@ describe("bug report storage", () => {
 			},
 			config,
 		});
-		await plugin.setup(host as unknown as Host);
+		await plugin.setup(host);
 
 		expect(host.registeredTasks).toEqual([]);
 		expect(host.registeredJobs).toHaveLength(1);
@@ -322,7 +320,7 @@ describe("bug report storage", () => {
 			},
 			config,
 		});
-		await plugin.setup(host as unknown as Host);
+		await plugin.setup(host);
 		const user = { id: "alice", role: "user", profileId: "alice-profile" };
 
 		const schemaRejected: unknown[] = [
@@ -388,7 +386,7 @@ describe("bug report storage", () => {
 			},
 			config,
 		});
-		await plugin.setup(host as unknown as Host);
+		await plugin.setup(host);
 		const user = { id: "alice", role: "user", profileId: "alice-profile" };
 
 		const response = await host.callRoute("POST", "/reports", {
@@ -410,7 +408,7 @@ describe("bug report storage", () => {
 			},
 			config,
 		});
-		await plugin.setup(host as unknown as Host);
+		await plugin.setup(host);
 		const user = { id: "alice", role: "user", profileId: "alice-profile" };
 		const admin = { id: "admin", role: "admin", profileId: "admin-profile" };
 		const longId = "x".repeat(200);
@@ -440,7 +438,7 @@ describe("bug report storage", () => {
 			},
 			config,
 		});
-		await plugin.setup(host as unknown as Host);
+		await plugin.setup(host);
 		const user = { id: "alice", role: "user", profileId: "alice-profile" };
 		// Every free-text field at its per-field cap. In ASCII the assembled record
 		// fits; in three-byte characters the same caps sum past the host's 64 KiB
@@ -477,7 +475,7 @@ describe("bug report storage", () => {
 			},
 			config,
 		});
-		await plugin.setup(host as unknown as Host);
+		await plugin.setup(host);
 		const manager = new ReportsManager(host, config);
 		const admin = { id: "admin", role: "admin", profileId: "admin-profile" };
 		// Near the limit but storable: about 62 KiB of three-byte text.

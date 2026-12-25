@@ -13,8 +13,6 @@ const BASE_CONFIG: NotifyWebhookConfig = {
 	notifySystem: true,
 };
 
-type Host = Parameters<NonNullable<typeof plugin.setup>>[0];
-
 const NOTIFICATION: OutgoingNotification = {
 	id: "notification-1",
 	userId: "user-1",
@@ -47,7 +45,7 @@ async function setup(
 	response: () => Promise<Response> = () => Promise.resolve(new Response(null, { status: 204 })),
 ) {
 	const config = { ...BASE_CONFIG, ...overrides };
-	const host = createPluginTestHost({ ...config });
+	const host = createPluginTestHost({ config });
 	// The SDK test host logger is a no-op; spy on it to assert the warning without a global log store.
 	const warn = spyOn(host.logger, "warn");
 	const calls: RecordedCall[] = [];
@@ -57,7 +55,7 @@ async function setup(
 			return response();
 		},
 	});
-	await plugin.setup(host as unknown as Host);
+	await plugin.setup(host);
 	const channel = host.registeredChannels.find((candidate) => candidate.id === "notify-webhook");
 	if (!channel) throw new Error("notify-webhook channel is not registered");
 	return { host, channel, calls, warn };

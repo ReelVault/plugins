@@ -8,7 +8,6 @@ import plugin from "../plugins/trailers/index";
 import { MAX_LOOKUP_ENTRIES, NO_TRAILER_TTL_MS, toStorageKey, TrailersManager } from "../plugins/trailers/src/trailers-manager";
 
 type Config = ConstructorParameters<typeof TrailersManager>[1];
-type Host = Parameters<NonNullable<typeof plugin.setup>>[0];
 
 const VIDEO = {
 	id: "v1",
@@ -42,6 +41,7 @@ function metadataFor(id: string): MetadataItem | null {
 		title: id,
 		type: title.type,
 		releaseDate: "1979-05-25",
+		contentRating: null,
 		externalIds: [{ providerId: "tmdb", entityType: title.type, externalId: title.tmdbId }],
 	};
 }
@@ -444,7 +444,7 @@ describe("trailers manager", () => {
 			config,
 		});
 		Object.assign(host.http, { fetch: (input: string | URL) => tmdbResponse(String(input), []) });
-		await plugin.setup(host as unknown as Host);
+		await plugin.setup(host);
 		const user = { id: "alice", role: "user", profileId: "alice-profile" };
 
 		const oversized: Array<Record<string, string>> = [

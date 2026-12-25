@@ -1,6 +1,5 @@
 import {
 	definePlugin,
-	fail,
 	ok,
 	type PluginHost,
 	type PluginHttpResponse,
@@ -15,6 +14,25 @@ import {
 
 import { config, DEFAULTS, type WatchTogetherConfig } from "./config";
 import { clampPosition } from "./src/sync";
+
+/** Custom plugin error codes are accepted on the wire but not in the SDK's catalogued ErrorCode union. */
+function failWithCode(
+	status: number,
+	code: string,
+	params?: Readonly<Record<string, string | number | boolean | null | undefined>>,
+): PluginHttpResponse {
+	const defined = params ? Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined)) : undefined;
+	return {
+		status,
+		body: {
+			type: "about:blank",
+			status,
+			statusCode: status,
+			code,
+			...(defined && Object.keys(defined).length > 0 ? { params: defined } : {}),
+		},
+	};
+}
 
 const PLUGIN_ID = "org.reelvault.test.watch-together";
 const ROOM_PREFIX = "wt.room.";
@@ -108,7 +126,7 @@ const ErrorResponseSchema = t.Object({
 	params: t.Optional(t.Unknown()),
 });
 
-/** Route response schemas must also admit `fail(...)` responses. */
+/** Route response schemas must also admit `failWithCode(...)` responses. */
 function withErrors(schema: TSchema): TSchema {
 	return t.Union([schema, ErrorResponseSchema]);
 }
@@ -244,10 +262,10 @@ async function createRoom(
 	body: { mediaFileId?: string | undefined; position?: number | undefined; playing?: boolean | undefined; rate?: number | undefined },
 	current: Settings,
 ): Promise<PluginHttpResponse> {
-	if (body.mediaFileId === undefined || body.mediaFileId.length === 0) return fail(400, "media_file_id_required");
+	if (body.mediaFileId === undefined || body.mediaFileId.length === 0) return failWithCode(400, "media_file_id_required");
 	await pruneRooms(host, current, Date.now());
 	const index = await readStored(host.storage, INDEX_KEY, IndexSchema);
-	if ((index?.roomIds.length ?? 0) >= MAX_ROOMS) return fail(503, "room_limit_reached");
+	if ((index?.roomIds.length ?? 0) >= MAX_ROOMS) return failWithCode(503, "room_limit_reached");
 
 	const now = new Date().toISOString();
 	const state: RoomState = {
@@ -279,12 +297,12 @@ async function joinRoom(
 	inviteToken?: string,
 ): Promise<PluginHttpResponse> {
 	if (inviteToken !== undefined) {
-		if (!TOKEN_PATTERN.test(inviteToken)) return fail(400, "invalid_invite_token");
+		if (!TOKEN_PATTERN.test(inviteToken)) return failWithCode(400, "invalid_invite_token");
 		const invite = await readStored(host.storage, `${invitePrefix(state.roomId)}${inviteToken}`, InviteSchema);
-		if (invite === undefined || Date.now() > Date.parse(invite.expiresAt)) return fail(410, "invite_expired");
+		if (invite === undefined || Date.now() > Date.parse(invite.expiresAt)) return failWithCode(410, "invite_expired");
 	}
 	if (isMember(state, user.id)) return { status: 200, body: { ...summary(state, current), joined: false } };
-	if (state.members.length >= current.maxMembers) return fail(409, "room_full");
+	if (state.members.length >= current.maxMembers) return failWithCode(409, "room_full");
 
 	const now = new Date().toISOString();
 	openRoom(host, state, current).addMember({ userId: user.id, ...(user.profileId === undefined ? {} : { profileId: user.profileId }) });
@@ -299,7 +317,7 @@ async function joinRoom(
 }
 
 async function leaveRoom(host: TypeHost, state: RoomState, user: PluginHttpUser, current: Settings): Promise<PluginHttpResponse> {
-	if (!isMember(state, user.id)) return fail(403, "not_a_member");
+	if (!isMember(state, user.id)) return failWithCode(403, "not_a_member");
 
 	host.realtime.rooms.get(state.roomId)?.removeMember(user.id);
 	state.members = state.members.filter((member) => member.userId !== user.id);
@@ -314,7 +332,7 @@ async function leaveRoom(host: TypeHost, state: RoomState, user: PluginHttpUser,
 
 	if (state.hostUserId === user.id) {
 		const successor = state.members[0];
-		if (successor === undefined) return fail(500, "room_state_invalid");
+		if (successor === undefined) return failWithCode(500, "room_state_invalid");
 		state.hostUserId = successor.userId;
 		await saveRoom(host, state);
 		sendMember(host, state, "promote", successor.userId);
@@ -369,7 +387,7 @@ export default definePlugin(config, {
 					const current = settings(host);
 					if (body.roomId === undefined) return createRoom(host, user, body, current);
 					const state = await loadRoom(host, body.roomId, current);
-					if (state === undefined) return fail(404, "room_not_found");
+					if (state === undefined) return failWithCode(404, "room_not_found");
 
 					return joinRoom(host, state, user, current, body.inviteToken);
 				},
@@ -386,7 +404,7 @@ export default definePlugin(config, {
 				handler: async ({ params, body, user }) => {
 					const current = settings(host);
 					const state = await loadRoom(host, params.id, current);
-					if (state === undefined) return fail(404, "room_not_found");
+					if (state === undefined) return failWithCode(404, "room_not_found");
 
 					return joinRoom(host, state, user, current, body.inviteToken);
 				},
@@ -403,7 +421,7 @@ export default definePlugin(config, {
 				handler: async ({ params, user }) => {
 					const current = settings(host);
 					const state = await loadRoom(host, params.id, current);
-					if (state === undefined) return fail(404, "room_not_found");
+					if (state === undefined) return failWithCode(404, "room_not_found");
 
 					return leaveRoom(host, state, user, current);
 				},
@@ -420,7 +438,7 @@ export default definePlugin(config, {
 				handler: async ({ params }) => {
 					const current = settings(host);
 					const state = await loadRoom(host, params.id, current);
-					if (state === undefined) return fail(404, "room_not_found");
+					if (state === undefined) return failWithCode(404, "room_not_found");
 					const room = host.realtime.rooms.get(state.roomId);
 
 					return ok({
@@ -451,8 +469,8 @@ export default definePlugin(config, {
 				handler: async ({ params, body, user }) => {
 					const current = settings(host);
 					const state = await loadRoom(host, params.id, current);
-					if (state === undefined) return fail(404, "room_not_found");
-					if (state.hostUserId !== user.id) return fail(403, "host_only");
+					if (state === undefined) return failWithCode(404, "room_not_found");
+					if (state.hostUserId !== user.id) return failWithCode(403, "host_only");
 
 					state.position = clampPosition(body.position);
 					state.playing = body.playing ?? state.playing;
@@ -476,8 +494,8 @@ export default definePlugin(config, {
 				handler: async ({ params, body, user }) => {
 					const current = settings(host);
 					const state = await loadRoom(host, params.id, current);
-					if (state === undefined) return fail(404, "room_not_found");
-					if (!isMember(state, user.id)) return fail(403, "not_a_member");
+					if (state === undefined) return failWithCode(404, "room_not_found");
+					if (!isMember(state, user.id)) return failWithCode(403, "not_a_member");
 
 					state.ready[user.id] = body.ready;
 					await saveRoom(host, state);
@@ -504,12 +522,12 @@ export default definePlugin(config, {
 				handler: async ({ params, body, user }) => {
 					const current = settings(host);
 					const state = await loadRoom(host, params.id, current);
-					if (state === undefined) return fail(404, "room_not_found");
-					if (!current.allowChat) return fail(403, "chat_disabled");
+					if (state === undefined) return failWithCode(404, "room_not_found");
+					if (!current.allowChat) return failWithCode(403, "chat_disabled");
 					const member = state.members.find((candidate) => candidate.userId === user.id);
-					if (member === undefined) return fail(403, "not_a_member");
+					if (member === undefined) return failWithCode(403, "not_a_member");
 					const nowMs = Date.now();
-					if (nowMs - member.lastChatAt < CHAT_INTERVAL_MS) return fail(429, "chat_rate_limited");
+					if (nowMs - member.lastChatAt < CHAT_INTERVAL_MS) return failWithCode(429, "chat_rate_limited");
 
 					const message = { id: randomToken(12), userId: user.id, text: body.text, at: new Date(nowMs).toISOString() };
 					member.lastChatAt = nowMs;
@@ -534,9 +552,9 @@ export default definePlugin(config, {
 				handler: async ({ params, body, user }) => {
 					const current = settings(host);
 					const state = await loadRoom(host, params.id, current);
-					if (state === undefined) return fail(404, "room_not_found");
-					if (state.hostUserId !== user.id) return fail(403, "host_only");
-					if (!isMember(state, body.toUserId)) return fail(404, "member_not_found");
+					if (state === undefined) return failWithCode(404, "room_not_found");
+					if (state.hostUserId !== user.id) return failWithCode(403, "host_only");
+					if (!isMember(state, body.toUserId)) return failWithCode(404, "member_not_found");
 
 					state.hostUserId = body.toUserId;
 					state.updatedAt = new Date().toISOString();
@@ -568,8 +586,8 @@ export default definePlugin(config, {
 				handler: async ({ params, query, user }) => {
 					const current = settings(host);
 					const state = await loadRoom(host, params.id, current);
-					if (state === undefined) return fail(404, "room_not_found");
-					if (!isMember(state, user.id)) return fail(403, "not_a_member");
+					if (state === undefined) return failWithCode(404, "room_not_found");
+					if (!isMember(state, user.id)) return failWithCode(403, "not_a_member");
 
 					const nowMs = Date.now();
 					const existing = (await host.storage.list(invitePrefix(state.roomId))).filter((key) => {

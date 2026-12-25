@@ -369,7 +369,14 @@ describe("Kitchen Sink", () => {
 
 	test("metadata and revision routes read seeded library data", async () => {
 		const testHost = await setupKitchenSink();
-		testHost.setMetadataItem({ id: "md-1", type: "movie", title: "Seeded Title", releaseDate: "1970-01-01", externalIds: [] });
+		testHost.setMetadataItem({
+			id: "md-1",
+			type: "movie",
+			title: "Seeded Title",
+			releaseDate: "1970-01-01",
+			contentRating: null,
+			externalIds: [],
+		});
 		testHost.setMediaRevision("mf-1", {
 			size: 1234,
 			sourceMtimeMs: 1700000000000,
@@ -411,6 +418,7 @@ describe("Kitchen Sink", () => {
 		expect(await metadata.search("movie", "matrix")).toEqual([
 			{ externalId: "kitchensink:movie:matrix", title: "Kitchen Sink Title", releaseDate: "1971-01-01" },
 		]);
+		if (!auth.authenticate) throw new Error("Kitchen Sink auth provider has no authenticate method");
 		expect(await auth.authenticate({ username: "anyone", password: "anything" })).toBeNull();
 
 		const download = await subtitles.download("kitchensink-srt-en");
@@ -480,6 +488,7 @@ describe("Kitchen Sink", () => {
 
 		await testHost.emit("media.file.ready", { libraryId: "lib-1", mediaFileId: "mf-1", metadataId: "md-1" });
 		const probeJobName = testHost.registeredJobs.find((job) => job.title === "Kitchen Sink probe job")?.name;
+		if (!probeJobName) throw new Error("Kitchen Sink probe job was not registered");
 		expect(testHost.enqueuedJobs).toEqual([
 			{
 				name: probeJobName,

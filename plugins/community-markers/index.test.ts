@@ -33,7 +33,7 @@ interface ErrorBody {
 
 async function startService(rules: Partial<VoteRules> = {}, durationMs = 60_000) {
 	const config: CommunityMarkersConfig = { ...DEFAULT_RULES, ...rules };
-	const host = createPluginTestHost({ ...config });
+	const host = createPluginTestHost({ config });
 	host.setMediaFile({ id: FILE, metadataId: "meta-1", fileName: "file-1.mkv", available: true, durationMs });
 
 	const synced: Array<{ mediaFileId: string; markers: unknown[] }> = [];
@@ -45,7 +45,7 @@ async function startService(rules: Partial<VoteRules> = {}, durationMs = 60_000)
 		},
 	});
 
-	await plugin.setup(host as unknown as Host);
+	await plugin.setup(host);
 	return { host, routes: host.registeredRoutes, synced };
 }
 
@@ -65,6 +65,7 @@ async function call(
 		query: request.query ?? {},
 		headers: {},
 		body: request.body,
+		isPublic: false,
 		user: request.user,
 	};
 	const response = await route.handler(routeRequest);

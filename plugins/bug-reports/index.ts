@@ -1,4 +1,4 @@
-import { definePlugin, fail, t } from "@reelvault/sdk/plugin";
+import { definePlugin, type PluginHttpResponse, t } from "@reelvault/sdk/plugin";
 
 import { config } from "./config";
 import {
@@ -16,6 +16,25 @@ import type {
 	CreateBugReportInput,
 	UpdateBugReportInput,
 } from "./types";
+
+/** Custom plugin error codes are accepted on the wire but not in the SDK's catalogued ErrorCode union. */
+function failWithCode(
+	status: number,
+	code: string,
+	params?: Readonly<Record<string, string | number | boolean | null | undefined>>,
+): PluginHttpResponse {
+	const defined = params ? Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined)) : undefined;
+	return {
+		status,
+		body: {
+			type: "about:blank",
+			status,
+			statusCode: status,
+			code,
+			...(defined && Object.keys(defined).length > 0 ? { params: defined } : {}),
+		},
+	};
+}
 
 /** Free-text caps at parse time: past these the stored value would breach the host's 64 KiB limit (HTTP 500) instead of a clean 400. Description is tighter because a report also keeps up to 16k log characters. The manager additionally measures the assembled record's bytes before writing, since every field at its cap in multi-byte text can still sum past the limit. */
 const MAX_TITLE_CHARS = 500;
@@ -307,17 +326,17 @@ export default definePlugin(config, {
 			handler: async ({ params, user }) => {
 				const id = params.id;
 				if (!isValidRouteId(id)) {
-					return fail(400, "bug_reports.id_required");
+					return failWithCode(400, "bug_reports.id_required");
 				}
 
 				const report = await manager.getReportById(id);
 				if (!report) {
-					return fail(404, "bug_reports.not_found");
+					return failWithCode(404, "bug_reports.not_found");
 				}
 
 				const isAdmin = user.role === "admin";
 				if (!isAdmin && report.reportedBy.userId !== user.id) {
-					return fail(403, "bug_reports.forbidden");
+					return failWithCode(403, "bug_reports.forbidden");
 				}
 
 				return {
@@ -402,11 +421,11 @@ export default definePlugin(config, {
 				const payload = parseUpdateBugReportInput(body);
 
 				if (!isValidRouteId(id)) {
-					return fail(400, "bug_reports.id_required");
+					return failWithCode(400, "bug_reports.id_required");
 				}
 
 				if (!payload) {
-					return fail(400, "bug_reports.invalid_update");
+					return failWithCode(400, "bug_reports.invalid_update");
 				}
 
 				try {
@@ -418,7 +437,7 @@ export default definePlugin(config, {
 						},
 					};
 				} catch (err: unknown) {
-					if (err instanceof ReportNotFoundError) return fail(404, "bug_reports.not_found");
+					if (err instanceof ReportNotFoundError) return failWithCode(404, "bug_reports.not_found");
 					if (err instanceof ReportTooLargeError) {
 						return { status: 400, body: { code: "bug_reports.invalid_report", error: "The report is too large to store." } };
 					}
@@ -437,7 +456,7 @@ export default definePlugin(config, {
 			handler: async ({ params, user }) => {
 				const id = params.id;
 				if (!isValidRouteId(id)) {
-					return fail(400, "bug_reports.id_required");
+					return failWithCode(400, "bug_reports.id_required");
 				}
 
 				const isAdmin = user.role === "admin";
@@ -452,8 +471,8 @@ export default definePlugin(config, {
 						},
 					};
 				} catch (err: unknown) {
-					if (err instanceof ReportNotFoundError) return fail(404, "bug_reports.not_found");
-					if (err instanceof ReportPermissionError) return fail(403, "bug_reports.forbidden");
+					if (err instanceof ReportNotFoundError) return failWithCode(404, "bug_reports.not_found");
+					if (err instanceof ReportPermissionError) return failWithCode(403, "bug_reports.forbidden");
 
 					throw err;
 				}
